@@ -1,26 +1,26 @@
-<h1><img src="damso-mobile/assets/icon.png" width="48" alt="담소 앱 로고" valign="middle" /> 담소 · Damso</h1>
+<h1><img src="damso-mobile/assets/damso-logo.png" width="72" alt="담소 앱 로고" valign="middle" /> 담소 · Damso</h1>
 
 ## Overview
 
-담소는 부모와 자녀가 **각자 편한 시간에 답을 남기고 서로의 이야기를 읽는 가족 소통 앱**입니다. 질문 한 개로 대화를 시작하고, 글이나 음성으로 남긴 답변을 가족의 서재에 모을 수 있습니다.
+질문 하나로 부모와 자녀가 이야기를 나누는 앱입니다. 각자 편한 시간에 글이나 음성으로 답하면, 가족이 함께 보는 서재에 이야기를 모을 수 있습니다.
 
 ## Features & Demo
 
 ### 오늘의 질문과 음성 답변
 
-기본 질문에 글이나 음성으로 답합니다. 서버에 연결하면 녹음을 CLOVA Speech로 전사하고 HyperCLOVA X가 제목과 1인칭 요약 초안을 제안합니다. 작성자가 초안을 확인해 제출하면 가족이 읽을 수 있습니다.
+기본 질문에는 글이나 음성으로 답할 수 있습니다. 서버에 연결된 상태에서 녹음하면 CLOVA Speech가 음성을 글로 옮기고, HyperCLOVA X가 제목과 1인칭 요약 초안을 만듭니다. 작성자가 초안을 읽어 보고 제출하면 가족이 읽을 수 있습니다.
 
 <p><img src="docs/readme/questions.webp" width="280" alt="오늘의 질문 화면에 표시된 마이크 버튼과 글로 남기기 메뉴" /></p>
 
-*로컬 Expo 웹 미리보기의 질문 화면. 화면에는 예시 질문과 가족 정보가 표시됩니다.*
+*Expo 웹 미리보기의 질문 화면입니다. 질문과 가족 정보는 예시입니다.*
 
 ### 기억의 서재와 가족 앨범
 
-공개한 이야기를 날짜와 작성자별로 찾아보고, 공유된 원문·원음을 확인할 수 있습니다. 3D 서재에서 책과 액자를 선택하면 이야기 목록과 가족 앨범으로 이동합니다.
+서재에서는 공개한 이야기를 날짜나 작성자로 찾아볼 수 있습니다. 작성자가 원문이나 원음을 공유했다면 글을 읽거나 녹음을 들을 수도 있습니다. 3D 서재에서는 책을 누르면 이야기 목록이, 액자를 누르면 가족 앨범이 열립니다.
 
 <p><img src="docs/readme/library.webp" width="400" alt="담소의 3D 서재에 렌더링된 책장과 벽의 액자" /></p>
 
-*로컬 Expo 웹에서 실제 렌더링한 3D 서재. 액자에는 예시 이미지가 표시됩니다.*
+*로컬 Expo 웹에서 열어 본 3D 서재입니다. 액자 속 사진은 예시입니다.*
 
 ## Architecture
 
@@ -60,7 +60,7 @@ flowchart TD
     end
 ```
 
-계정이 연결된 상태의 흐름입니다. 전사·요약은 PostgreSQL에 기록된 작업을 워커가 처리하며, 재시도는 실패한 작업의 상태와 시도 횟수에 따릅니다. [작업 처리 코드](damso-server/backend/app/processing.py) · [답변과 공개 API](damso-server/backend/API_CONTRACT.md#답변과-공개)
+계정을 연결한 뒤의 흐름입니다. 워커는 PostgreSQL에 기록된 전사·요약 작업을 처리합니다. 실패한 작업은 상태와 시도 횟수에 따라 다시 실행할 수 있습니다. [작업 처리 코드](damso-server/backend/app/processing.py) · [답변과 공개 API](damso-server/backend/API_CONTRACT.md#답변과-공개)
 
 ## Tech Stack
 
@@ -85,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File scripts/start-damso-preview.ps1
 
 [앱 미리보기](http://localhost:8081)와 [3D 서재](http://localhost:5174)가 열립니다.
 
-녹음 전사·요약과 가족 계정 연결까지 확인하려면 Python 3.14와 uv를 준비하고 별도 터미널에서 다음을 실행합니다.
+전사와 요약, 가족 계정 연결을 확인하려면 Python 3.14와 uv가 필요합니다. 별도 터미널에서 아래 명령을 실행합니다.
 
 ```powershell
 cd damso-server/backend
@@ -97,6 +97,6 @@ uv sync --python 3.14
 
 ## Appendix
 
-- **비동기 처리** · 전사와 요약을 별도 작업으로 실행합니다. 워커가 저장 전 답변 리비전을 다시 확인해, 수정 전 결과가 최신 답변을 덮어쓰는 상황을 막습니다. [작업 처리 코드](damso-server/backend/app/processing.py)
+- **비동기 처리** · 전사와 요약을 별도 작업으로 실행합니다. 워커는 결과를 저장하기 전에 답변 리비전을 확인합니다. 그사이 답변이 바뀌었다면 이전 처리 결과를 저장하지 않습니다. [작업 처리 코드](damso-server/backend/app/processing.py)
 - **공개 권한** · 작성자가 공개한 본문은 연결된 가족이 읽을 수 있습니다. 원문과 원음은 각각 공유하거나 해제할 수 있습니다. [답변 API](damso-server/backend/app/api/routes/answers.py)
 - **개발 검증** · 저장소 루트에서 `npm test --prefix damso-mobile`로 9개 단위 테스트를 실행할 수 있습니다. [모바일 개발 기록](damso-mobile/README.md) · [백엔드 실행 가이드](damso-server/backend/RUNBOOK.md)
