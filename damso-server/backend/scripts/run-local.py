@@ -13,6 +13,8 @@ commands = [
     ["-m", "alembic", "upgrade", "head"],
     ["-m", "app.initial_data"],
     ["-m", "app.seed_questions"],
+    ["scripts/prepare-whisper.py"],
+    ["scripts/prepare-tts.py"],
     [
         "-m",
         "uvicorn",
@@ -28,7 +30,12 @@ worker = None
 try:
     for command in commands:
         if command[0:2] == ["-m", "uvicorn"]:
-            worker = subprocess.Popen([sys.executable, "-m", "app.worker"], cwd=backend, env=environment, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            worker = subprocess.Popen(
+                [sys.executable, "-m", "app.worker"],
+                cwd=backend,
+                env=environment,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
         result = subprocess.run(
             [sys.executable, *command], cwd=backend, env=environment, check=False
         )
@@ -40,7 +47,12 @@ finally:
     if worker is not None:
         if worker.poll() is None and os.name == "nt":
             # Windows venv python is a launcher; stop its runtime child as well.
-            subprocess.run(["taskkill", "/PID", str(worker.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            subprocess.run(
+                ["taskkill", "/PID", str(worker.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
         elif worker.poll() is None:
             worker.terminate()
         worker.wait(timeout=10)

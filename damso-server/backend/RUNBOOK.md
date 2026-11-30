@@ -14,9 +14,19 @@ FastAPI + PostgreSQL 기반 앱 서버입니다. 공식 Full Stack FastAPI Templ
 | 음성 | 오디오 형식 검사, 비공개 파일 저장, 권한 검사 후 재생·구간 요청, 삭제 |
 | 설정 | 이름, 글자 크기 1.0~1.5, 알림 사용 여부, 알림 시간 저장 |
 | 알림 | 가족 연결·질문·기록·댓글·공감의 앱 내부 알림, 읽음 처리 |
-| STT·LLM | CLOVA Speech 전사, HCX-007 호출·워커, 키 입력·테스트 화면, DB 작업 큐·재시도, 원문·전사·요약 초안 분리 |
+| STT·LLM | Whisper(로컬) 전사, Claude 호출·워커, 키 입력·테스트 화면, DB 작업 큐·재시도, 원문·전사·요약 초안 분리 |
 
-**CLOVA Speech 장문 인식과 HCX-007 호출을 구현했습니다.** 제공자별 키가 없으면 해당 작업을 `waiting_provider`로 보관합니다. 등록한 Speech 키로 합성 음성 1건의 실제 STT→HCX 호출을 확인했습니다. 키 등록 후 테스트·대기 작업에서 실제 API 사용량이 발생합니다. TTS·음성 클로닝과 휴대폰 푸시·예약 알림 발송은 준비 중입니다. Expo 앱의 가입·가족 코드·프로필·질문·서재·댓글·공감·앱 내부 알림 화면은 API에 연결했습니다. 자세한 연결 범위는 `../../damso-mobile/README.md`에 정리했습니다.
+**로컬 Whisper 전사와 Claude(claude-opus-5-5) 호출을 구현했습니다.** STT는 2026-11-30에 CLOVA Speech에서 faster-whisper로 교체했고, 같은 날 합성 한국어 음성 1건으로 업로드 → Whisper → Claude 초안까지 실제 서버에서 확인했습니다. LLM은 2026-11-30에 HCX-007에서 Claude로 교체했고, 아래 실호출 기록은 교체 전 HCX 기준입니다. 제공자별 키가 없으면 해당 작업을 `waiting_provider`로 보관합니다. 등록한 Speech 키로 합성 음성 1건의 실제 STT→HCX 호출을 확인했습니다. 키 등록 후 테스트·대기 작업에서 실제 API 사용량이 발생합니다. 휴대폰 푸시·예약 알림 발송은 준비 중입니다. 음성 클로닝 TTS는 아래 ‘목소리 합성’ 절을 참고하세요. Expo 앱의 가입·가족 코드·프로필·질문·서재·댓글·공감·앱 내부 알림 화면은 API에 연결했습니다. 자세한 연결 범위는 `../../damso-mobile/README.md`에 정리했습니다.
+
+## macOS·Linux 실행
+
+PostgreSQL을 직접 설치해야 합니다(macOS: `brew install postgresql@18`). `scripts/postgres-local.py`가 PATH 또는 Homebrew에서 `pg_ctl`을 찾아 `backend/data/postgres`에 프로젝트 전용 DB를 127.0.0.1:5433으로 띄웁니다. 시스템 서비스로 등록하지 않습니다. 아래 Windows 명령의 `.venv/Scripts/python.exe -X utf8`은 `.venv/bin/python`으로 바꿔 실행합니다.
+
+```bash
+cd damso-server/backend
+uv sync --python 3.14
+.venv/bin/python scripts/run-local.py
+```
 
 ## Windows 실행
 
@@ -31,7 +41,7 @@ uv sync --python 3.14
 의존성이 이미 설치되어 있으면 마지막 명령만 실행하세요. 설정 파일 최초 생성 → PostgreSQL → 마이그레이션 → 관리자·질문 생성 → API와 AI 워커 순서로 실행합니다. 기존 설정·계정·질문은 덮어쓰지 않습니다. 키 파일은 워커가 다시 읽으므로 키 등록 때 재시작할 필요가 없습니다.
 
 - API 문서: <http://127.0.0.1:8000/docs>
-- STT·HCX-007 키 등록: <http://127.0.0.1:8000/dev/llm>
+- STT·Claude 키 등록: <http://127.0.0.1:8000/dev/llm>
 - 생존 확인: <http://127.0.0.1:8000/health/live>
 - 실제 DB 연결 확인: <http://127.0.0.1:8000/health/ready>
 - API 요청 순서: [API_CONTRACT.md](API_CONTRACT.md)
@@ -49,7 +59,7 @@ PostgreSQL 18.6은 `127.0.0.1:5433`에서 동작합니다. 개발 DB는 `app`, �
 
 `backend/.env.local`은 DB·JWT·관리자 설정입니다. 상위 `damso-server/.env.local`의 기존 AI 키 파일과 별개이며 해당 파일을 읽거나 덮어쓰지 않습니다. 두 파일 모두 Git 추적 대상에서 제외합니다.
 
-키 입력 화면은 HCX 키를 `backend/data/integrations/clova.json`, Speech Secret Key·Invoke URL을 `backend/data/integrations/clova-speech.json`에 각각 저장합니다. Invoke URL 경로에도 비밀 값이 있으므로 키와 같이 취급합니다. 이 파일은 로컬 평문 설정이며 Git·Docker 이미지에 포함하지 않습니다. 브라우저 저장소·앱·응답 본문에는 키를 돌려주지 않습니다. 기존 `.env.local`의 CLOVA 키를 자동으로 가져오지 않습니다.
+키 입력 화면은 Anthropic API 키를 `backend/data/integrations/anthropic.json`에 저장합니다. STT는 키가 없고 Whisper 모델 파일을 `backend/data/whisper`에 둡니다.
 
 | 변수 | 용도 |
 | --- | --- |
@@ -62,8 +72,9 @@ PostgreSQL 18.6은 `127.0.0.1:5433`에서 동작합니다. 개발 DB는 `app`, �
 | `MAX_AUDIO_BYTES` | 파일 한도. 기본 25 MiB |
 | `MAX_AUDIO_SECONDS` | 파일에서 길이 판독이 가능한 경우 적용하는 한도. 기본 600초 |
 | `SMTP_*`, `EMAILS_FROM_EMAIL` | 선택 사항. 미설정 시 비밀번호 복구 요청은 503 |
-| `CLOVA_CONFIG_FILE` | HCX 비공개 설정 파일 위치. API와 워커는 같은 파일을 사용해야 함 |
-| `CLOVA_SPEECH_CONFIG_FILE` | Speech 비공개 설정 파일 위치. API와 워커가 공유 |
+| `ANTHROPIC_CONFIG_FILE` | Anthropic API 키 비공개 설정 파일 위치. API와 워커는 같은 파일을 사용해야 함 |
+| `TTS_MODEL`, `TTS_MODEL_DIR` | 목소리 합성 모델(기본 `k2-fsa/OmniVoice`)과 저장 위치(약 3GB). 선택 의존성 `uv sync --extra tts`가 없으면 합성 요청은 대기 상태로 남음 |
+| `WHISPER_MODEL`, `WHISPER_MODEL_DIR` | 로컬 전사 모델 이름(기본 `large-v3-turbo`, 가벼운 환경은 `small`)과 저장 위치. API와 워커가 공유 |
 | `ENABLE_LLM_SETUP_UI` | 기본 false. `run-local.py`가 로컬 실행에만 true로 설정 |
 
 로그인·코드 추측·업로드 등에 PostgreSQL 기반 요청 제한을 적용합니다. 일반 본문은 1 MiB, 업로드 본문은 파일 한도 + 1 MiB로 제한합니다. WAV, MP3, M4A/MP4, WebM/Matroska, Ogg, FLAC을 검사하며 비디오·재생 목록·외부 URL 참조를 허용하지 않습니다. 길이 정보가 없는 음성에도 파일 크기 제한은 항상 적용합니다.
@@ -77,11 +88,10 @@ PostgreSQL 18.6은 `127.0.0.1:5433`에서 동작합니다. 개발 DB는 `app`, �
 
 ## STT·LLM 연결
 
-STT는 `app/speech.py`의 CLOVA Speech 장문 인식 어댑터를 사용합니다. 비공개 로컬 음성을 16 kHz·모노 PCM WAV로 변환하여 공식 `/recognizer/upload`에 동기 요청합니다. WebM/Opus도 변환하며 실제 디코딩 길이 600초·원본 25 MiB를 기본 한도로 검사합니다. 빈 전사는 `NO_SPEECH`로 실패 처리하고 LLM을 호출하지 않습니다. TTS는 별도입니다.
+STT는 `app/speech.py`의 faster-whisper 어댑터를 사용합니다. 비공개 로컬 음성을 16 kHz·모노 PCM으로 변환해 서버 안에서 전사하며 음성을 외부로 보내지 않습니다. 모델은 `scripts/prepare-whisper.py`가 처음 한 번 Hugging Face에서 내려받고(`large-v3-turbo` 약 1.6GB, `small`은 약 460MB), 모델이 없으면 STT 작업은 `waiting_provider`로 대기합니다.
 
-[공식 로컬 파일 API](https://api.ncloud-docs.com/docs/ai-application-service-clovaspeech-longsentence-local)와 [도메인 안내](https://guide.ncloud-docs.com/docs/clovaspeech-builder-long)를 기준으로 구현했습니다. `COMPLETED`만 최종 결과로 인정합니다. 합성 음성 1건으로 STT 인증과 HCX 연결을 확인했습니다. 전체 처리 3.6초는 단일 사례이며 실제 사용자·사투리 인식률과 평균 지연은 평가하지 않았습니다. [연결 검증 기록](STT_LLM_CONNECTION_TEST_REPORT.md)을 참고하세요.
 
-LLM은 `app/llm.py`의 HCX-007 제공자를 사용합니다. `python -m app.worker`는 반복 실행, `--once`는 최대 한 작업만 처리합니다. 음성→STT→LLM은 두 번의 작업 처리이므로 단일 `--once`로 전체 흐름이 끝나지 않습니다. 키가 없으면 외부 호출 없이 기다립니다. API를 직접 `uvicorn`으로 실행했다면 워커도 별도 실행해야 합니다. 로컬 실행 스크립트와 Docker 구성은 워커를 함께 준비합니다.
+LLM은 `app/llm.py`의 Claude 제공자(공식 `anthropic` SDK, 구조화 출력)를 사용합니다. 안전 분류기가 요청을 거절하면 서버 측 대체 모델로 한 번 더 처리합니다. `python -m app.worker`는 반복 실행, `--once`는 최대 한 작업만 처리합니다. 음성→STT→LLM은 두 번의 작업 처리이므로 단일 `--once`로 전체 흐름이 끝나지 않습니다. 키가 없으면 외부 호출 없이 기다립니다. API를 직접 `uvicorn`으로 실행했다면 워커도 별도 실행해야 합니다. 로컬 실행 스크립트와 Docker 구성은 워커를 함께 준비합니다.
 
 공통 프롬프트는 `app/prompts/damso_v1.txt`, 버전은 `damso-v1.6`입니다. 작성자 관점의 1인칭 요약과 전사문 말투 유지(auto, 기본)와 선택적 고정 문체(diary), 원문 사실·부정·불확실성 보존, 무리한 감정 창작 금지, 단일 존댓말 꼬리질문, 대화 중단 존중을 지시합니다. 입력은 system 지시와 분리된 user JSON으로 전달합니다. [HCX-007 공식 Structured Outputs](https://api.ncloud-docs.com/docs/en/clovastudio-chatcompletionsv3-so)의 JSON 출력·`thinking.effort:none`을 사용합니다.
 
@@ -93,13 +103,12 @@ LLM은 `app/llm.py`의 HCX-007 제공자를 사용합니다. `python -m app.work
 
 `/dev/llm`은 개발 PC의 loopback 접속만 허용하며, 다른 origin·위조 Host·CSRF 헤더 없는 쓰기를 거절합니다. 기본 설정에서는 비활성화되므로 공개 운영 관리화면으로 쓰지 않습니다. 브라우저에 URL을 직접 입력해 열어주세요.
 
-CLOVA Speech는 콘솔의 장문 인식 도메인 → 빌더 → 설정 → 연동 정보에서 Secret Key와 Invoke URL을 발급받습니다. URL은 `https://clovaspeech-gw.ncloud.com/external/v1/{도메인ID}/{InvokeKey}` 형태이며 `/recognizer/upload`를 붙이지 않습니다. **STT 설정 저장은 로컬 저장만 하며 인증 성공을 뜻하지 않습니다.** 두 키가 준비되면 같은 화면의 음성 파일 테스트로 전사·요약·꼬리질문을 확인할 수 있습니다. 음성은 CLOVA Speech, 전사문은 HCX로 전송되며 각각 사용량이 발생합니다. 테스트 파일은 처리 후 삭제하고 서재에는 저장하지 않습니다.
 
-HCX 키 등록 후에는 예시 7건을 순서대로 호출합니다. '형식 확인'은 내용의 정확성을 보증하지 않습니다. 직접 입력한 테스트도 서재에 자동 저장하지 않습니다. CLI 검증은 아래처럼 수행합니다.
+Anthropic API 키 등록 후에는 예시 7건을 순서대로 호출합니다. '형식 확인'은 내용의 정확성을 보증하지 않습니다. 직접 입력한 테스트도 서재에 자동 저장하지 않습니다. CLI 검증은 아래처럼 수행합니다.
 
 ```powershell
-.venv/Scripts/python.exe -X utf8 scripts/test-hcx-live.py
-.venv/Scripts/python.exe -X utf8 scripts/test-hcx-storage.py
+.venv/Scripts/python.exe -X utf8 scripts/test-claude-live.py
+.venv/Scripts/python.exe -X utf8 scripts/test-claude-storage.py
 .venv/Scripts/python.exe -X utf8 scripts/test-transcripts-live.py
 ```
 
@@ -112,7 +121,7 @@ cd damso-server
 docker compose --env-file backend/.env.local -f compose.backend.yml up --build -d
 ```
 
-DB 준비 → 마이그레이션·시드 → API·워커 순서로 실행하며 DB·음성·HCX 설정을 각각 영속 볼륨에 저장합니다. 설정 UI는 Docker 기본 구성에서 꺼져 있습니다. 로컬에서 등록한 키 파일이 Docker 볼륨으로 자동 복사되지는 않습니다. **현재 PC에는 Docker가 없어 이미지 빌드·Compose 실행은 검증하지 않았습니다.** 네이티브 DB와 같은 5433 포트를 사용하므로 동시에 실행하지 마세요. 데이터 저장소도 서로 별개입니다.
+DB 준비 → 마이그레이션·시드 → API·워커 순서로 실행하며 DB·음성·AI 키 설정을 각각 영속 볼륨에 저장합니다. 설정 UI는 Docker 기본 구성에서 꺼져 있습니다. 로컬에서 등록한 키 파일이 Docker 볼륨으로 자동 복사되지는 않습니다. **현재 PC에는 Docker가 없어 이미지 빌드·Compose 실행은 검증하지 않았습니다.** 네이티브 DB와 같은 5433 포트를 사용하므로 동시에 실행하지 마세요. 데이터 저장소도 서로 별개입니다.
 
 외부 배포에는 HTTPS 프록시, 실제 프론트 주소, 별도 저장 볼륨과 앱 전용 DB 계정을 설정하세요. 로컬 postgres 슈퍼유저는 개발용입니다. 전달 헤더를 신뢰할 프록시 IP도 제한해야 IP별 요청 제한이 올바르게 동작합니다. 현재 로컬 실행은 proxy headers를 비활성화합니다.
 
@@ -173,3 +182,14 @@ cd damso-server/backend
 `c9e202100001` 마이그레이션으로 원문 텍스트 공유 선택을 추가했습니다. 기존 데이터는 false를 유지합니다. API와 워커 재시작 후 85개 서버 테스트 및 Alembic 모델 일치를 확인했습니다. 작성자만 공유 변경, 명시적 가족 공유·해제, 원음 Range 재생, 가족 종료 시 접근 차단을 검사합니다.
 
 웹에서는 인증 후 임시 Blob URL로 원음을 재생하고 화면을 닫으면 플레이어와 URL을 해제합니다. 네이티브는 Bearer 헤더를 붙여 원래 미디어 경로를 사용합니다. 실제 Android/iOS 청취는 별도 확인이 필요합니다. 브라우저 재생 검증에는 합성한 테스트음을 사용했으며 실제 발화/STT 정확도 평가는 하지 않았습니다.
+
+
+## 목소리 합성 (2026-11-30)
+
+`app/voice.py`의 OmniVoice 어댑터가 사용자가 직접 등록한 목소리 샘플로 그 사용자의 공개 이야기를 읽습니다. 샘플과 합성 음성은 `STORAGE_ROOT`에만 저장하고 외부로 보내지 않습니다.
+
+- 설치: `uv sync --python 3.14 --extra tts` 후 `scripts/prepare-tts.py`(또는 `run-local.py`)가 모델을 한 번 내려받습니다. 설치하지 않아도 나머지 기능은 그대로 동작합니다.
+- 흐름: `POST /voice`(동의 필수, 5~30초) → `POST /library/{id}/speech`(작성자만) → 워커가 합성 → `GET /library/{id}/speech/content`.
+- 워커는 답변의 전사·요약 작업을 먼저 처리한 뒤 합성 작업을 처리합니다. Apple M4 기준 14초 분량 합성에 약 35초가 걸렸고, 합성 중에는 다른 작업이 기다립니다.
+- 규칙: 본인 목소리만 등록, 본인 이야기에만 사용, 가족 청취는 이야기별 `share_voice`를 켠 경우만, 합성 음성임을 응답과 화면에 표시, `DELETE /voice` 또는 탈퇴 시 샘플·합성 음성·공유 설정을 모두 삭제. 합성 중 동의가 철회·교체되거나 이야기가 바뀌면 결과를 버립니다.
+- 검증: 서버 통합 테스트 `integration/test_voice.py`(모의 모델)와, 합성 한국어 음성 1건으로 등록 → 합성 → 재생까지 실제 서버 확인. 실제 사람 목소리의 유사도 평가는 하지 않았습니다.

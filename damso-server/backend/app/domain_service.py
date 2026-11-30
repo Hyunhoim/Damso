@@ -257,6 +257,8 @@ def answer_view(session: Session, answer: Answer, user: User) -> dict[str, objec
     }
     if answer.audio_id and (answer.author_id == user.id or answer.share_audio):
         data["audio_url"] = f"/api/v1/audio/{answer.audio_id}/content"
+    # Hint only; the speech endpoints re-check sharing and freshness.
+    data["voice_shared"] = bool(answer.share_voice and answer.status == "submitted")
     if answer.author_id == user.id:
         data.update(
             original_text=answer.original_text,
@@ -270,6 +272,7 @@ def answer_view(session: Session, answer: Answer, user: User) -> dict[str, objec
             audio_id=answer.audio_id,
             share_audio=answer.share_audio,
             share_original=answer.share_original,
+            share_voice=answer.share_voice,
         )
     return data
 

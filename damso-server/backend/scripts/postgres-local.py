@@ -1,8 +1,13 @@
-"""Run project-local PostgreSQL on Windows without installing a system service."""
+"""Run project-local PostgreSQL without a system service.
+
+Windows downloads the official EDB binaries. macOS/Linux use an installed
+PostgreSQL (for example `brew install postgresql@18`) with a project data folder.
+"""
 
 import argparse
 import hashlib
 import os
+import shutil
 import socket
 import subprocess
 import urllib.request
@@ -16,12 +21,33 @@ from psycopg import sql
 
 BACKEND = Path(__file__).resolve().parents[1]
 PROJECT = BACKEND.parents[1]
-ROOT = (Path.home() / "AppData" / "Local" / "Temp") / (
-    "damso-pg-" + hashlib.sha256(str(PROJECT).encode()).hexdigest()[:12]
+WINDOWS = os.name == "nt"
+ROOT = (
+    (Path.home() / "AppData" / "Local" / "Temp")
+    / ("damso-pg-" + hashlib.sha256(str(PROJECT).encode()).hexdigest()[:12])
+    if WINDOWS
+    else PROJECT
 )
 RUNTIME = ROOT / "tmp" / "postgresql"
 DATA = ROOT / "damso-server" / "backend" / "data" / "postgres"
 BIN = RUNTIME / "pgsql" / "bin"
+EXE = ".exe" if WINDOWS else ""
+# macOS postmaster refuses to start without a valid locale in the environment.
+ENV = None if WINDOWS else {**os.environ, "LC_ALL": "en_US.UTF-8"}
+
+
+def system_bin() -> Path | None:
+    """Find pg_ctl from PATH or a Homebrew keg; nothing is installed here."""
+    found = shutil.which("pg_ctl")
+    if found:
+        return Path(found).resolve().parent
+    for prefix in ("/opt/homebrew/opt", "/usr/local/opt"):
+        for keg in sorted(Path(prefix).glob("postgresql@*"), reverse=True):
+            if (keg / "bin" / "pg_ctl").exists():
+                return keg / "bin"
+    return None
+
+
 URL = "https://sbp.enterprisedb.com/getfile.jsp?fileid=1260609"
 
 
@@ -33,6 +59,7 @@ def command(*args: str) -> subprocess.CompletedProcess[str]:
             stderr=subprocess.DEVNULL,
             text=True,
             timeout=45,
+            env=ENV,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
     return subprocess.run(
@@ -41,6 +68,7 @@ def command(*args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=ENV,
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
 
@@ -49,9 +77,16 @@ def main() -> None:
     action = argparse.ArgumentParser()
     action.add_argument("action", choices=["start", "stop", "status"])
     args = action.parse_args()
-    if os.name != "nt":
-        raise SystemExit("Use compose.backend.yml on non-Windows systems.")
-    if ROOT.exists():
+    global BIN
+    if not WINDOWS:
+        located = system_bin()
+        if located is None:
+            raise SystemExit(
+                "PostgreSQL was not found. Install it (macOS: brew install postgresql@18) "
+                "or use compose.backend.yml with Docker."
+            )
+        BIN = located
+    elif ROOT.exists():
         if ROOT.resolve() != PROJECT.resolve():
             raise SystemExit("Existing PostgreSQL path alias has a different target.")
     else:
@@ -74,9 +109,9 @@ def main() -> None:
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
     if args.action != "start":
-        if not (BIN / "pg_ctl.exe").exists() or not (DATA / "PG_VERSION").exists():
+        if not (BIN / f"pg_ctl{EXE}").exists() or not (DATA / "PG_VERSION").exists():
             raise SystemExit("Project-local PostgreSQL is not initialized.")
-        result = command(str(BIN / "pg_ctl.exe"), "-D", str(DATA), args.action)
+        result = command(str(BIN / f"pg_ctl{EXE}"), "-D", str(DATA), args.action)
         print(result.stdout, end="")
         raise SystemExit(result.returncode)
     values = dotenv_values(BACKEND / ".env.local")
@@ -93,7 +128,7 @@ def main() -> None:
     password = unquote(uri.password or "")
     if not password:
         raise SystemExit("Configure a local database password first.")
-    if not (BIN / "pg_ctl.exe").exists():
+    if WINDOWS and not (BIN / f"pg_ctl{EXE}").exists():
         RUNTIME.mkdir(parents=True, exist_ok=True)
         archive = RUNTIME / "postgresql-18.6.zip"
         if not archive.exists():
@@ -119,7 +154,7 @@ def main() -> None:
             handle.write(password)
         try:
             result = command(
-                str(BIN / "initdb.exe"),
+                str(BIN / f"initdb{EXE}"),
                 "-D",
                 str(DATA),
                 "-U",
@@ -137,14 +172,14 @@ def main() -> None:
                 )
         finally:
             pwfile.unlink(missing_ok=True)
-    if command(str(BIN / "pg_ctl.exe"), "-D", str(DATA), "status").returncode:
+    if command(str(BIN / f"pg_ctl{EXE}"), "-D", str(DATA), "status").returncode:
         with socket.socket() as probe:
             if probe.connect_ex(("127.0.0.1", 5433)) == 0:
                 raise SystemExit(
                     "Port 5433 is occupied; existing process was not stopped."
                 )
         result = command(
-            str(BIN / "pg_ctl.exe"),
+            str(BIN / f"pg_ctl{EXE}"),
             "-D",
             str(DATA),
             "-l",

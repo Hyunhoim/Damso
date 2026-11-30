@@ -1,9 +1,9 @@
-"""Three real HCX calls on randomly selected synthetic transcripts, no STT call."""
+"""Three real Claude calls on randomly selected synthetic transcripts, no STT call."""
 
 import json
 import random
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from app.llm import MODEL, PROMPT_VERSION, ProviderError, configured_provider
@@ -55,7 +55,7 @@ CASES = [
 def main() -> None:
     provider = configured_provider()
     if provider is None:
-        raise SystemExit("HCX key missing; no API called")
+        raise SystemExit("Claude key missing; no API called")
     seed = secrets.randbits(32)
     results = []
     for label, question, source in random.Random(seed).sample(CASES, 3):
@@ -88,9 +88,9 @@ def main() -> None:
     lines = [
         "# STT 연동과 합성 전사문 LLM 실호출",
         "",
-        "검증일: 2026-10-20 · HCX-007 · " + PROMPT_VERSION,
+        f"검증일: {date.today().isoformat()} · {MODEL} · " + PROMPT_VERSION,
         "",
-        "아래는 합성 전사문 8개 중 무작위로 고른 3개를 실제 HCX API에 보낸 결과입니다. 실제 음성을 전사한 결과가 아니며 CLOVA Speech API는 호출하지 않았습니다. 요약과 질문은 모델의 원문 출력입니다.",
+        "아래는 합성 전사문 8개 중 무작위로 고른 3개를 실제 Claude API에 보낸 결과입니다. 실제 음성을 전사한 결과가 아니며 CLOVA Speech API는 호출하지 않았습니다. 요약과 질문은 모델의 원문 출력입니다.",
         "",
     ]
     for item in results:

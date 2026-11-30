@@ -14,6 +14,7 @@ from app.domain_models import (
     ProcessingJob,
     Question,
     StoryPhoto,
+    StorySpeech,
     now_utc,
 )
 from app.domain_schemas import (
@@ -36,6 +37,7 @@ from app.llm import provider_status
 from app.processing import ensure_jobs, retry_job
 from app.question_budget import extra_question_ids
 from app.rate_limit import enforce_limit
+from app.voice import speech_path
 
 router = APIRouter(prefix="/answers", tags=["answers"])
 
@@ -194,13 +196,17 @@ def update_sharing(
 ) -> Any:
     family = (
         active_family(session, current_user.id, lock=True)
-        if body.share_original or body.share_audio
+        if body.share_original or body.share_audio or body.share_voice
         else None
     )
     answer = owned_answer(session, answer_id, current_user)
     if answer.status != "submitted":
         raise HTTPException(409, "Publish the story before changing sharing")
-    if body.share_original is None and body.share_audio is None:
+    if (
+        body.share_original is None
+        and body.share_audio is None
+        and body.share_voice is None
+    ):
         raise HTTPException(422, "Choose the original text or audio sharing setting")
     if family and answer.family_id != family.id:
         raise HTTPException(409, "This story belongs to an ended connection")
@@ -210,6 +216,15 @@ def update_sharing(
         answer.share_original = body.share_original
     if body.share_audio is not None:
         answer.share_audio = body.share_audio
+    if (
+        body.share_voice
+        and not session.exec(
+            select(StorySpeech).where(StorySpeech.answer_id == answer.id)
+        ).first()
+    ):
+        raise HTTPException(422, "Create the voice reading before sharing it")
+    if body.share_voice is not None:
+        answer.share_voice = body.share_voice
     answer.updated_at = now_utc()
     session.add(answer)
     session.commit()
@@ -231,10 +246,15 @@ def delete_answer(
     photo_ids = session.exec(
         select(StoryPhoto.id).where(StoryPhoto.answer_id == answer.id)
     ).all()
+    speech_ids = session.exec(
+        select(StorySpeech.id).where(StorySpeech.answer_id == answer.id)
+    ).all()
     session.delete(answer)
     session.commit()
     for photo_id in photo_ids:
         (settings.STORAGE_ROOT / f"{photo_id}.jpg").unlink(missing_ok=True)
+    for speech_id in speech_ids:
+        speech_path(speech_id).unlink(missing_ok=True)
     return {"status": "deleted"}
 
 

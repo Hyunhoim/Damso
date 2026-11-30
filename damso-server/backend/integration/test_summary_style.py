@@ -1,9 +1,9 @@
 import json
 
-import httpx
+import httpx2
 import pytest
 
-from app.llm import HCXProvider, ProviderError
+from app.llm import ClaudeProvider, ProviderError
 from app.processing import process_one
 from app.summary_styles import STYLE_INSTRUCTIONS
 from integration.test_flows import API, draft, pair
@@ -27,15 +27,15 @@ def test_author_profile_style_reaches_system_prompt_without_touching_partner(
 
     def handler(request):
         payload = json.loads(request.content)
-        system = payload["messages"][0]["content"]
+        system = "\n".join(block["text"] for block in payload["system"])
         assert STYLE_INSTRUCTIONS[style] in system and "1인칭" in system
         assert (
-            json.loads(payload["messages"][1]["content"])["original_text"]
+            json.loads(payload["messages"][0]["content"])["original_text"]
             == "어머니께 내복을 사드렸어요."
         )
         return response()
 
-    assert process_one(llm=HCXProvider(KEY, transport=httpx.MockTransport(handler)))
+    assert process_one(llm=ClaudeProvider(KEY, transport=httpx2.MockTransport(handler)))
     before = client.get(
         f"{API}/answers/{answer['id']}", headers=parent["headers"]
     ).json()["summary_draft"]
@@ -63,8 +63,8 @@ def test_invalid_style_is_rejected_before_provider_call(client):
     )
     called = []
     with pytest.raises(ProviderError, match="INVALID_INPUT"):
-        HCXProvider(
-            KEY, transport=httpx.MockTransport(lambda request: called.append(request))
+        ClaudeProvider(
+            KEY, transport=httpx2.MockTransport(lambda request: called.append(request))
         ).organize(question="질문", original_text="답변", summary_style="bad")
     assert not called
 
