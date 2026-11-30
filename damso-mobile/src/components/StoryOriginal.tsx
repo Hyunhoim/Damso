@@ -67,7 +67,7 @@ export function StoryOriginal({ answerId }: { answerId: string }) {
     let active = true; setOriginal(null); setOwn(false); setOpen(false); setError('');
     if (backend.connected) void backend.api<{ original: Original; author_id: string }>(`/library/${answerId}`).then(result => { if (active) { setOriginal(result.original); setOwn(result.author_id === backend.profile?.id); } }).catch(() => { if (active) setError('원문을 불러오지 못했어요. 다시 시도해주세요.'); });
     return () => { active = false; };
-  }, [answerId, backend.profile?.id, backend.connected, backend.api, attempt]);
+  }, [answerId, backend.profile?.id, backend.family?.family_id, backend.connected, backend.api, attempt]);
   async function share(field: 'share_original' | 'share_audio', value: boolean) {
     if (busy) return;
     setBusy(true); setError('');

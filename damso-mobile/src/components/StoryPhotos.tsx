@@ -13,7 +13,7 @@ export function PrivatePhoto({ photo, full = false }: { photo: Photo; full?: boo
     let active = true; setUri(''); setFailed(false);
     void backend.readPhoto(photo.id).then(value => { if (active) setUri(value); }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [photo.id, backend.profile?.id, backend.readPhoto]);
+  }, [photo.id, backend.profile?.id, backend.family?.family_id, backend.readPhoto]);
   return <View style={full ? styles.fullImage : styles.photo}>{uri ? <Image accessibilityLabel="이야기에 남긴 사진" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode={full ? 'contain' : 'cover'} /> : failed ? <Copy>사진을 불러오지 못했어요.</Copy> : <ActivityIndicator color={colors.green} accessibilityLabel="사진을 불러오는 중" />}</View>;
 }
 
@@ -29,7 +29,7 @@ export function StoryPhotos({ answerId, canUpload }: { answerId: string; canUplo
     let active = true; setPhotos([]); setSelected(null); setDeleteId(null); setError('');
     if (backend.connected) void backend.api<{data: Photo[]}>(`/library/${answerId}/photos`).then(result => { if (active) setPhotos(result.data); }).catch(() => { if (active) setError('사진을 불러오지 못했어요. 다시 열어주세요.'); });
     return () => { active = false; };
-  }, [answerId, backend.connected, backend.profile?.id, backend.api]);
+  }, [answerId, backend.connected, backend.profile?.id, backend.family?.family_id, backend.api]);
   async function upload() {
     if (busy) return;
     setBusy(true); setError('');

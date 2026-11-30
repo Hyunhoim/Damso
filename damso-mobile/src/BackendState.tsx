@@ -1,17 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { createApiClient } from './api/client';
+import { createApiClient, type SocialResult } from './api/client';
+import type { SocialProof, SocialSignup } from './data/social';
 import { useApp } from './AppState';
 import type { Role, Story } from './data/stories';
 import type { ParentLabel } from './data/family';
 import type { SummaryStyle } from './data/preferences';
+import { syncReminder } from './services/reminders';
 
 export type OrganizationStatus = 'ready' | 'no_story' | 'declined';
-export type Draft = { id: string; question_id: string; question?: string; title: string | null; organization_status: OrganizationStatus | null; summary_draft: string | null; transcript: string | null; original_text: string | null; follow_up_question: string | null; audio_id: string | null; skipped?: boolean; status?: string };
+export type Draft = { id: string; question_id: string; family_id?: string; updated_at?: string; revision?: number; question?: string; title: string | null; organization_status: OrganizationStatus | null; summary_draft: string | null; transcript: string | null; original_text: string | null; follow_up_question: string | null; audio_id: string | null; skipped?: boolean; status?: string };
 export type ServerQuestion = { id: string; text: string; answer_id: string | null; answer_status: string | null; kind?: 'ai' | 'family'; source?: string; source_title?: string; source_text?: string };
 type Questions = { daily: ServerQuestion; follow_up: ServerQuestion | null; follow_ups: ServerQuestion[]; custom: ServerQuestion[]; daily_limit: number };
-export type Profile = { id: string; role: Role; full_name: string; email: string; summary_style: SummaryStyle; text_scale: number; reminder_time: string; notifications_enabled: boolean };
+export type Profile = { id: string; role: Role; full_name: string; email: string | null; password_enabled: boolean; summary_style: SummaryStyle; text_scale: number; reminder_time: string; notifications_enabled: boolean };
 export type Family = { status: 'unlinked' | 'waiting' | 'connected'; family_id: string | null; members: Array<{ id: string; full_name: string; role: Role }>; settings?: { parent_label: ParentLabel } };
 type ServerStory = { id: string; author_id: string; author_role: Role; author_story_label: string; story_date: string; title: string; question: string; text: string };
 type LibraryPage = { data: ServerStory[]; next_skip: number | null };
@@ -20,6 +22,9 @@ type Backend = {
   ready: boolean; error: string; preview: boolean; startPreview: () => void; connected: boolean; profile: Profile | null; family: Family | null;
   questions: Questions | null; stories: Story[]; nextPage: number | null; loadMore: () => Promise<void>;
   api: <T>(path: string, body?: unknown, method?: string) => Promise<T>; refresh: () => Promise<void>;
+  publicRequest: <T>(path: string, body: unknown) => Promise<T>;
+  connectSocial: (proof: SocialProof, signup?: SocialSignup) => Promise<SocialResult>;
+  reminderError: string;
   connect: (email: string, password: string) => Promise<Profile>; signup: (email: string, password: string, fullName: string, role: Role) => Promise<Profile>;
   updateProfile: (value: Partial<Pick<Profile, 'full_name' | 'summary_style' | 'text_scale' | 'reminder_time' | 'notifications_enabled'>>) => Promise<void>;
   updateFamilyLabel: (label: ParentLabel) => Promise<void>; disconnect: () => Promise<void>; clearSession: () => Promise<void>;
@@ -42,11 +47,19 @@ export function BackendProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [family, setFamily] = useState<Family | null>(null);
   const [ready, setReady] = useState(false); const [preview, setPreview] = useState(false); const [error, setError] = useState('');
+  const [reminderError, setReminderError] = useState('');
   const [questions, setQuestions] = useState<Questions | null>(null);
   const [stories, setStories] = useState<Story[]>([]); const [nextPage, setNextPage] = useState<number | null>(null);
   const refreshVersion = useRef(0);
-  const [client] = useState(() => createApiClient(base, storage, () => { refreshVersion.current += 1; setProfile(null); setFamily(null); setStories([]); setQuestions(null); setNextPage(null); setPreview(false); }));
+  const socialTask = useRef<{ key: string; promise: Promise<SocialResult> } | null>(null);
+  const [client] = useState(() => createApiClient(base, storage, () => { socialTask.current = null; refreshVersion.current += 1; setProfile(null); setFamily(null); setStories([]); setQuestions(null); setNextPage(null); setPreview(false); }));
   const api = client.api;
+  useEffect(() => {
+    let active = true;
+    const value = profile && family?.status === 'connected' ? { time: profile.reminder_time, enabled: profile.notifications_enabled } : null;
+    void syncReminder(value).then(() => { if (active) setReminderError(''); }).catch(e => { if (active) setReminderError(e.message); });
+    return () => { active = false; };
+  }, [profile?.id, profile?.reminder_time, profile?.notifications_enabled, family?.status]);
   const refresh = useCallback(async () => {
     const version = client.version(); const request = ++refreshVersion.current;
     const [user, nextFamily, library] = await Promise.all([api<Profile>('/profile'), api<Family>('/families/me'), api<LibraryPage>('/library?limit=100')]);
@@ -77,6 +90,18 @@ export function BackendProvider({ children }: { children: ReactNode }) {
     await client.publicRequest('/users/signup', { email, password, full_name: fullName, role });
     return connect(email, password);
   }
+  function connectSocial(proof: SocialProof, registration?: SocialSignup) {
+    const key = proof.ticket + (registration ? ':signup' : ':exchange');
+    if (socialTask.current?.key === key) return socialTask.current.promise;
+    const promise = (async () => {
+      const result = await client.socialLogin(registration ? '/login/social/signup' : '/login/social/exchange', { ...proof, ...registration });
+      if (result.status === 'authenticated') { setPreview(false); await refresh(); }
+      return result;
+    })();
+    socialTask.current = { key, promise };
+    void promise.catch(() => { if (socialTask.current?.promise === promise) socialTask.current = null; });
+    return promise;
+  }
   async function updateProfile(value: Parameters<Backend['updateProfile']>[0]) {
     refreshVersion.current += 1;
     const user = await api<Profile>('/profile', value, 'PATCH'); setProfile(user);
@@ -84,8 +109,8 @@ export function BackendProvider({ children }: { children: ReactNode }) {
   async function updateFamilyLabel(label: ParentLabel) { refreshVersion.current += 1; setFamily(await api<Family>('/families/me/settings', { parent_label: label }, 'PATCH')); }
   async function loadMore() {
     if (nextPage === null) return;
-    const version = client.version(); const result = await api<LibraryPage>(`/library?limit=100&skip=${nextPage}`);
-    if (version !== client.version()) return;
+    const version = client.version(); const request = refreshVersion.current; const result = await api<LibraryPage>(`/library?limit=100&skip=${nextPage}`);
+    if (version !== client.version() || request !== refreshVersion.current) return;
     setStories(items => [...new Map([...items, ...result.data.map(toStory)].map(item => [item.id, item])).values()]); setNextPage(result.next_skip);
   }
   const audioSource = useCallback(async (id: string) => {
@@ -104,6 +129,6 @@ export function BackendProvider({ children }: { children: ReactNode }) {
       reader.onerror = () => reject(new Error('사진을 읽지 못했어요.')); reader.readAsDataURL(blob);
     });
   }, [client]);
-  return <Context.Provider value={{ audioSource, readPhoto, ready, error, preview, startPreview: () => setPreview(true), connected: !!profile, profile, family, questions, stories, nextPage, loadMore, api, refresh, connect, signup, updateProfile, updateFamilyLabel, disconnect: client.logout, clearSession: client.clear }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ audioSource, readPhoto, ready, error, reminderError, preview, startPreview: () => setPreview(true), connected: !!profile, profile, family, questions, stories, nextPage, loadMore, api, publicRequest: client.publicRequest, connectSocial, refresh, connect, signup, updateProfile, updateFamilyLabel, disconnect: client.logout, clearSession: client.clear }}>{children}</Context.Provider>;
 }
 export function useBackend() { const value = useContext(Context); if (!value) throw new Error('BackendProvider is required'); return value; }

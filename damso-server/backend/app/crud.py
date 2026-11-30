@@ -12,7 +12,7 @@ def create_user(*, session: Session, user_create: UserCreate) -> User:
     db_obj = User.model_validate(
         user_create, update={"hashed_password": get_password_hash(user_create.password)}
     )
-    db_obj.email = db_obj.email.strip().lower()
+    db_obj.email = user_create.email.strip().lower()
     session.add(db_obj)
     session.commit()
     session.refresh(db_obj)
@@ -52,7 +52,7 @@ DUMMY_HASH = "$argon2id$v=19$m=65536,t=3,p=4$MjQyZWE1MzBjYjJlZTI0Yw$YTU4NGM5ZTZm
 
 def authenticate(*, session: Session, email: str, password: str) -> User | None:
     db_user = get_user_by_email(session=session, email=email)
-    if not db_user:
+    if not db_user or not db_user.password_enabled:
         # Prevent timing attacks by running password verification even when user doesn't exist
         # This ensures the response time is similar whether or not the email exists
         verify_password(password, DUMMY_HASH)

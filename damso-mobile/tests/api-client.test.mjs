@@ -4,6 +4,29 @@ import { ApiError, createApiClient } from '../src/api/client.ts';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const token = (id, expires_in = 900) => ({ access_token: 'access-' + id, refresh_token: 'refresh-' + id, expires_in });
+
+test('social login stores only Damso tokens and a signup challenge does not log in', async () => {
+  let status = 'signup';
+  const { client, stored } = setup(async () => json(status === 'signup' ? { status, name: '이름', provider: 'google' } : { status, tokens: token('social') }));
+  const proof = { ticket: 'one-use', verifier: 'private' };
+  assert.equal((await client.socialLogin('/login/social/exchange', proof)).status, 'signup');
+  assert.equal(stored(), null);
+  status = 'authenticated';
+  await client.socialLogin('/login/social/signup', { ...proof, role: 'child', full_name: '이름', consent: true });
+  assert.equal(stored(), 'refresh-social');
+  assert.equal((await client.headers()).Authorization, 'Bearer access-social');
+});
+
+test('logging out during social exchange cannot restore the cleared session', async () => {
+  let resolve;
+  const waiting = new Promise(done => { resolve = done; });
+  const { client, stored } = setup(async () => waiting);
+  const pending = client.socialLogin('/login/social/exchange', { ticket: 'one-use', verifier: 'private' });
+  const rejected = assert.rejects(pending, /계정 연결이 변경/);
+  await client.clear(); resolve(json({ status: 'authenticated', tokens: token('stale') }));
+  await rejected;
+  assert.equal(stored(), null);
+});
 function setup(send, saved = null) {
   let value = saved, expired = 0;
   const client = createApiClient('http://test/api/v1', { read: async () => value, write: async next => { value = next; } }, () => { expired++; }, send);

@@ -37,6 +37,7 @@ export default function Onboarding() {
   return <SafeAreaView style={s.screen}>
     <View style={s.nav}><Pressable accessibilityRole="button" accessibilityLabel={app.onboardingComplete ? '설정으로 돌아가기' : '기본 설정으로 시작하기'} disabled={app.preferencesSaving || busy} onPress={() => backend.connected ? router.replace('/settings') : void finish(true)} style={s.back}>{app.onboardingComplete ? <Icon name="back" /> : <Copy style={s.caption}>나중에</Copy>}</Pressable><Copy style={s.brand}>담소</Copy><Copy style={s.step}>첫 설정</Copy></View>
     <ScrollView contentContainerStyle={s.content}>
+      {!!backend.error && <><Copy accessibilityRole="alert" style={s.error}>{backend.error}</Copy><Button secondary label="기존 로그인 다시 연결하기" disabled={busy} onPress={() => { setBusy(true); void backend.refresh().then(() => router.replace('/')).catch(e => setServerError(e.message)).finally(() => setBusy(false)); }} /></>}
       <Copy style={s.eyebrow}>우리 가족의 호칭</Copy>
       <Copy accessibilityRole="header" style={s.title}>{'가족을 어떻게\n부르면 좋을까요?'}</Copy>
       <Copy style={s.description}>{'서로의 이야기를 읽을 때\n익숙한 이름과 호칭으로 보여드릴게요.'}</Copy>

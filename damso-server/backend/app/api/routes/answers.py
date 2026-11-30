@@ -85,7 +85,9 @@ def create_answer(
 
 
 @router.get("/drafts")
-def drafts(session: SessionDep, current_user: CurrentUser, limit: int = 30) -> Any:
+def drafts(
+    session: SessionDep, current_user: CurrentUser, limit: int = 30, skip: int = 0
+) -> Any:
     items = session.exec(
         select(Answer)
         .where(
@@ -93,7 +95,8 @@ def drafts(session: SessionDep, current_user: CurrentUser, limit: int = 30) -> A
             Answer.status == "draft",
             col(Answer.skipped).is_(False),
         )
-        .order_by(col(Answer.updated_at).desc())
+        .order_by(col(Answer.updated_at).desc(), col(Answer.id).desc())
+        .offset(max(0, skip))
         .limit(min(100, max(1, limit)))
     ).all()
     return [answer_view(session, item, current_user) for item in items]
@@ -247,7 +250,10 @@ def processing_status(
         "providers": provider_status(),
         "jobs": session.exec(
             select(ProcessingJob)
-            .where(ProcessingJob.answer_id == answer.id)
+            .where(
+                ProcessingJob.answer_id == answer.id,
+                ProcessingJob.revision == answer.revision,
+            )
             .order_by(col(ProcessingJob.created_at))
         ).all(),
     }
@@ -347,3 +353,40 @@ def skip_answer(
     session.add(answer)
     session.commit()
     return {"status": "skipped"}
+
+
+@router.get("/{answer_id}/input-history")
+def input_history(
+    answer_id: uuid.UUID, session: SessionDep, current_user: CurrentUser
+) -> Any:
+    answer = owned_answer(session, answer_id, current_user)
+    return session.exec(
+        select(AnswerInputRevision)
+        .where(AnswerInputRevision.answer_id == answer.id)
+        .order_by(col(AnswerInputRevision.revision).desc())
+        .limit(20)
+    ).all()
+
+
+@router.post("/{answer_id}/input-history/{revision}/restore")
+def restore_input(
+    answer_id: uuid.UUID, revision: int, session: SessionDep, current_user: CurrentUser
+) -> Any:
+    active_family(session, current_user.id, lock=True)
+    answer = owned_answer(session, answer_id, current_user)
+    previous = session.exec(
+        select(AnswerInputRevision).where(
+            AnswerInputRevision.answer_id == answer.id,
+            AnswerInputRevision.revision == revision,
+        )
+    ).first()
+    if not previous:
+        raise HTTPException(404, "Input history not found")
+    body = AnswerReplacement(text=previous.edited_text or previous.original_text)
+    if body.text is None:
+        body = (
+            AnswerReplacement(audio_id=previous.audio_id)
+            if previous.audio_id
+            else AnswerReplacement(text=previous.transcript)
+        )
+    return replace_input(answer_id, body, session, current_user)

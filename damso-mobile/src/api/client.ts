@@ -1,4 +1,5 @@
 type Tokens = { access_token: string; refresh_token: string; expires_in: number };
+export type SocialResult = { status: 'signup'; name: string; provider: 'kakao' | 'google' | 'naver' } | { status: 'authenticated'; tokens: Tokens };
 type Storage = { read: () => Promise<string | null>; write: (token: string | null) => Promise<void> };
 
 export class ApiError extends Error {
@@ -19,6 +20,16 @@ const messages: Record<string, string> = {
   'Daily question limit reached': '해당 날짜의 질문이 가득 찼어요. 하루 최대 3개까지 받을 수 있어요.',
   'A question with an answer cannot be canceled': '이미 답변한 질문은 취소할 수 없어요.',
   'Disconnect family before changing role': '가족 연결을 해제한 뒤 역할을 바꿀 수 있어요.',
+  'Email delivery is not configured': '비밀번호 찾기 메일 서비스가 아직 준비되지 않았어요. 서비스 담당자에게 문의해주세요.',
+  'Email delivery failed': '메일을 보내지 못했어요. 잠시 후 다시 시도해주세요.',
+  'Invalid token': '재설정 링크가 만료됐거나 이미 사용됐어요. 메일을 다시 받아주세요.',
+  'Social login is not configured': '간편로그인은 준비 중이에요. 이메일로 시작해주세요.',
+  'Social login expired': '로그인 시간이 지났거나 이미 사용한 요청이에요. 다시 시작해주세요.',
+  'Sign in to your existing account to link': '같은 이메일로 가입한 계정이 있어요. 기존 방식으로 로그인한 뒤 설정에서 간편로그인을 연결해주세요.',
+  'Social account is already connected': '이미 다른 담소 계정에 연결된 간편로그인이에요.',
+  'Keep at least one login method': '다시 로그인할 방법이 필요해요. 다른 간편로그인을 먼저 연결해주세요.',
+  'Social provider is unavailable': '간편로그인에 연결하지 못했어요. 잠시 후 다시 시도해주세요.',
+  'Use your connected social account': '가입할 때 연결한 간편로그인으로 이용해주세요.',
 };
 
 export function createApiClient(base: string, storage: Storage, expired: () => void, send: typeof fetch = fetch) {
@@ -117,10 +128,19 @@ export function createApiClient(base: string, storage: Storage, expired: () => v
     tokens = { access_token: '', refresh_token: refresh, expires_in: 0 };
     await renew(); return true;
   }
+  async function socialLogin(path: '/login/social/exchange' | '/login/social/signup', body: unknown): Promise<SocialResult> {
+    if (tokens) throw new Error('현재 계정에서 로그아웃한 뒤 다시 시작해주세요.');
+    const version = ++generation;
+    const result = await publicRequest<SocialResult>(path, body);
+    if (version !== generation) throw changed();
+    if (result.status === 'authenticated') await accept(result.tokens, version);
+    else if (result.status !== 'signup') throw new Error('로그인 응답을 확인하지 못했어요.');
+    return result;
+  }
   async function logout() {
     // Revoke before removing the local refresh token; offline failures stay visible.
     if (tokens) await api('/login/logout', {});
     await clear();
   }
-  return { api, request, headers, login, restore, logout, clear, publicRequest, version: () => generation };
+  return { api, request, headers, login, socialLogin, restore, logout, clear, publicRequest, version: () => generation };
 }

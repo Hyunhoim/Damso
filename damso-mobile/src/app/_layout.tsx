@@ -4,10 +4,15 @@ import { useFonts } from 'expo-font';
 import { useEffect } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { BackendProvider } from '../BackendState';
+import { BackendProvider, useBackend } from '../BackendState';
 import { AppProvider } from '../AppState';
 import { colors } from '../theme';
 
+function AccountStack() {
+  const backend = useBackend();
+  if (!backend.ready) return <View style={s.loading}><ActivityIndicator color={colors.green} size="large" accessibilityLabel="로그인 상태를 확인하는 중" /></View>;
+  return <Stack key={backend.profile?.id || 'guest'} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface }, animation: 'none' }} />;
+}
 export default function RootLayout() {
   const { width } = useWindowDimensions();
   const [loaded, error] = useFonts({
@@ -22,7 +27,7 @@ export default function RootLayout() {
   const desktop = Platform.OS === 'web' && width >= 768;
   useEffect(() => { if (Platform.OS === 'web') document.documentElement.lang = 'ko'; }, []);
   if (!loaded && !error) return <View style={s.loading}><ActivityIndicator color={colors.green} size="large" /></View>;
-  return <SafeAreaProvider><AppProvider><BackendProvider><StatusBar style="dark" /><View style={[s.outer, desktop && s.desktop]}><View style={[s.app, desktop && s.frame]}><Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface }, animation: 'none' }} /></View></View></BackendProvider></AppProvider></SafeAreaProvider>;
+  return <SafeAreaProvider><AppProvider><BackendProvider><StatusBar style="dark" /><View style={[s.outer, desktop && s.desktop]}><View style={[s.app, desktop && s.frame]}><AccountStack /></View></View></BackendProvider></AppProvider></SafeAreaProvider>;
 }
 const s = StyleSheet.create({
   loading: { flex: 1, backgroundColor: colors.surface, justifyContent: 'center', alignItems: 'center' },
