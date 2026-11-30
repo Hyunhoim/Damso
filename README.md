@@ -1,45 +1,108 @@
-# 담소 (Damso)
+<h1><img src="damso-mobile/assets/damso-logo.png" width="72" alt="담소 앱 로고" valign="middle" /> 담소 · Damso</h1>
 
-부모와 자녀가 역할별 질문에 답하고 각자의 시간에 서로의 이야기를 읽는 가족 소통 앱입니다.
+## Overview
 
-## 현재 구현 범위
+질문 하나로 부모와 자녀가 이야기를 나누는 앱입니다. 각자 편한 시간에 글이나 음성으로 답하면, 가족이 함께 보는 서재에 이야기를 모을 수 있습니다.
 
-| 구분 | 구현 내용 |
+## 로그인·계정 복구
+
+카카오·Google·네이버·이메일로 시작할 수 있습니다. 간편로그인은 처음 가입할 때 이름과 부모/자녀 역할을 확인하고, 기존 사용자는 같은 가족·서재 계정으로 로그인합니다. 설정에서 로그인 방법을 연결·해제할 수 있습니다. 개발자 콘솔 등록 전에는 이메일 가입을 이용해주세요.
+
+작성 중인 이야기를 다시 열거나 이전 입력으로 복구할 수 있고, 비밀번호 재설정과 휴대폰 일일 알림을 지원합니다. 소셜 로그인·SMTP의 실제 서비스 설정과 실기기 검증은 별도입니다. [설정 및 검증 안내](damso-server/backend/RUNBOOK.md)
+
+## Features & Demo
+
+### 오늘의 질문과 음성 답변
+
+기본 질문에는 글이나 음성으로 답할 수 있습니다. 서버에 연결된 상태에서 녹음하면 CLOVA Speech가 음성을 글로 옮기고, HyperCLOVA X가 제목과 1인칭 요약 초안을 만듭니다. 작성자가 초안을 읽어 보고 제출하면 가족이 읽을 수 있습니다.
+
+<p><img src="docs/readme/questions.webp" width="280" alt="오늘의 질문 화면에 표시된 마이크 버튼과 글로 남기기 메뉴" /></p>
+
+*Expo 웹 미리보기의 질문 화면입니다. 질문과 가족 정보는 예시입니다.*
+
+### 기억의 서재와 가족 앨범
+
+서재에서는 공개한 이야기를 날짜나 작성자로 찾아볼 수 있습니다. 작성자가 원문이나 원음을 공유했다면 글을 읽거나 녹음을 들을 수도 있습니다. 3D 서재에서는 책을 누르면 이야기 목록이, 액자를 누르면 가족 앨범이 열립니다.
+
+<p><img src="docs/readme/library.webp" width="400" alt="담소의 3D 서재에 렌더링된 책장과 벽의 액자" /></p>
+
+*로컬 Expo 웹에서 열어 본 3D 서재입니다. 액자 속 사진은 예시입니다.*
+
+## Architecture
+
+```mermaid
+flowchart TD
+    subgraph INPUT["1. 가족 연결과 답변"]
+      A["가족 연결을 마친 계정으로 로그인"] --> B["기본 질문·추가 질문 확인"]
+      B --> C{"답변 방식 선택"}
+      C -->|"음성"| D["원음 업로드·비공개 보관"]
+      C -->|"글"| E["작성한 원문 저장"]
+    end
+
+    subgraph WORK["2. 전사·요약과 검토"]
+      D --> F["전사 작업 등록"]
+      F --> G["워커가 CLOVA Speech로 전사"]
+      E --> H["요약 작업 등록"]
+      G --> H
+      H --> I["워커가 HyperCLOVA X로 제목·1인칭 초안 생성"]
+      I --> J{"현재 답변 리비전인가?"}
+      J -->|"예"| K["작성자에게 초안 표시"]
+      J -->|"아니요"| X["교체된 답변의 처리 결과 폐기"]
+      G -->|"실패"| R{"재시도·다시 답하기·건너뛰기"}
+      I -->|"실패"| R
+      R -->|"재시도 가능"| W["실패한 작업 다시 요청"]
+      W -->|"전사 작업"| G
+      W -->|"요약 작업"| I
+      R -->|"다시 답하기"| C
+      R -->|"건너뛰기"| Z["공개 없이 질문 종료"]
+      K --> S{"작성자의 선택"}
+      S -->|"새 답변 작성"| C
+    end
+
+    subgraph SHARE["3. 가족 서재"]
+      S -->|"확인·제출"| L["가족 서재에 이야기 공개"]
+      L --> M["날짜·작성자별 조회 및 사진 첨부"]
+      L --> N["공유 권한에 따라 원문·원음 제공"]
+    end
+```
+
+계정을 연결한 뒤의 흐름입니다. 워커는 PostgreSQL에 기록된 전사·요약 작업을 처리합니다. 실패한 작업은 상태와 시도 횟수에 따라 다시 실행할 수 있습니다. [작업 처리 코드](damso-server/backend/app/processing.py) · [답변과 공개 API](damso-server/backend/API_CONTRACT.md#답변과-공개)
+
+## Tech Stack
+
+| 영역 | 기술 |
 | --- | --- |
-| 앱 | React Native·Expo 기반 온보딩, 부모/자녀 홈, 녹음·글 답변, 로그인 후 API 연결, 2D 서재·설정 |
-| 간편로그인 | 카카오·Google·네이버·이메일 선택, 신규 이름·역할 확인, 기존 계정에 연결·해제. 제공자 콘솔 등록 전에는 이메일 가입 이용 |
-| 가족 | 부모 1명·자녀 1명 연결 API, 초대 코드·호칭·요약 문체 설정 |
-| 질문 | 역할별 기본 질문, 개별 질문, AI 꼬리질문, 가족이 요청한 다음 날 질문. 사용자별 하루 합계 최대 3개 |
-| STT·LLM | CLOVA Speech 전사 → HCX-007 제목·1인칭 요약. 처리 상태·재시도·재답변·건너뛰기, 작성자 확인 후 공개 |
-| 서재 | 날짜·작성자별 이야기, 원문 텍스트·원음 재생, 원문/원음의 독립적인 가족 공유 선택과 해제 |
-| 사진·3D | 이야기 관련 사진 등록·확대와 가족 앨범. 3D 책은 이야기 목록, 액자는 가족 앨범으로 연결 |
-| 글씨 | 기본 손글씨 1종·대체 2종, 질문 옆 작은 T 버튼으로 전환. 실제 폰트명은 UI에 표시하지 않음 |
-| 서버·저장 | FastAPI·PostgreSQL·Alembic, 인증·가족별 권한 검사, 비공개 음성·사진 파일, 댓글·공감·내부 알림 API |
+| 앱 | Expo, React Native, Expo Router, TypeScript |
+| 3D | Three.js, React Three Fiber, Vite |
+| 서버·데이터 | FastAPI, SQLAlchemy, Alembic, PostgreSQL |
+| 음성·요약 | CLOVA Speech, HyperCLOVA X HCX-007 |
 
-답변은 작성자가 확인해 제출하면 즉시 공개합니다. 상대의 답변을 기다리는 잠금은 없습니다. 입력 원문·원음은 본인이 조회하고, 가족에게는 명시적으로 공유한 항목만 제공합니다. 과거 재답변 이력과 AI 초안은 가족에게 공개하지 않습니다.
+## How to Run
 
-질문 수는 기본·개별·AI·가족 예약을 모두 합해 하루 최대 3개입니다. AI는 하루 최대 1개, 가족 예약은 다음 날 최대 1개이며 매일 3개를 반드시 채우는 정책은 아닙니다.
+Windows에서 Git과 Node.js를 준비합니다. 화면 미리보기는 계정과 AI 키 없이 열 수 있습니다.
 
-## 실행 및 문서
+```powershell
+git clone https://github.com/Hyunhoim/Damso.git
+cd Damso
+npm ci --prefix damso-library
+npm ci --prefix damso-mobile
+powershell -ExecutionPolicy Bypass -File scripts/start-damso-preview.ps1
+```
 
-- [모바일·3D 실행](damso-mobile/README.md): 각 프론트 폴더에서 `npm ci` 후 `scripts/start-damso-preview.ps1`. 앱 `http://localhost:8081`, 3D `http://localhost:5174`.
-- [백엔드·DB 실행](damso-server/backend/RUNBOOK.md): Python 3.14·uv 설치 후 `scripts/run-local.py`. API `http://127.0.0.1:8000`, PostgreSQL `127.0.0.1:5433`.
-- [API 명세](damso-server/backend/API_CONTRACT.md): 최신 질문 한도와 사진·원문·원음 공유 정책 포함.
-- [STT·LLM 검증 기록](damso-server/backend/STT_LLM_TEST_REPORT.md): 문서별 검증일·프롬프트 버전과 실제/합성 입력 범위 확인.
-- [최신 구현 현황 보고서](output/담소_프로젝트_구현현황_보고서_1021개정.docx).
+[앱 미리보기](http://localhost:8081)와 [3D 서재](http://localhost:5174)가 열립니다.
 
-AI 키는 로컬 개발 설정 화면 `http://127.0.0.1:8000/dev/llm`에서 등록합니다. 실제 모델 테스트는 API 사용량이 발생합니다. 키·환경변수·DB·업로드 파일·빌드 결과는 Git에 포함하지 않습니다.
+전사와 요약, 가족 계정 연결을 확인하려면 Python 3.14와 uv가 필요합니다. 별도 터미널에서 아래 명령을 실행합니다.
 
-## 검증과 남은 범위
+```powershell
+cd damso-server/backend
+uv sync --python 3.14
+.venv/Scripts/python.exe -X utf8 scripts/run-local.py
+```
 
-2026-11-30 간편로그인 변경은 서버 회귀 검사 109개, 모바일 25개, 타입·린트와 Expo 호환 검사 20개를 통과했습니다. 가상 제공자 응답으로 신규 가입→가족 연결→재로그인→제공자 계정 연결·해제→이메일 재로그인·취소 복구를 브라우저에서 확인했습니다. 실제 카카오·Google·네이버 계정 인증과 실기기 복귀는 개발자 콘솔 등록 후 검증해야 합니다. 설정 방법은 [RUNBOOK의 간편로그인 절차](damso-server/backend/RUNBOOK.md)를 참고하세요.
+[로컬 키 설정](http://127.0.0.1:8000/dev/llm)에서 STT·LLM 키를 등록합니다. [API 계약](damso-server/backend/API_CONTRACT.md)에 따라 가족 계정을 연결한 뒤 앱 설정에서 로그인합니다.
 
-2026-11-23 전체 점검에서 서버 회귀 검사 93개, 모바일 단위 검사 21개, 양쪽 타입·린트, Expo 호환 검사 20개, 웹·Android·iOS JS/에셋 export와 3D build를 통과했습니다. 모바일과 3D 의존성의 npm audit 결과는 각각 0건입니다. Expo SDK 58로 정렬했으므로 예전 네이티브 바이너리는 다시 빌드해야 합니다.
+## Appendix
 
-가상 부모·자녀의 실제 브라우저 두 세션에서 가입→코드 연결→초안 재개→공개→사진·앨범→원문 공유/해제→댓글→다음 날 질문 예약→재답변·직전 입력 복구를 확인했습니다. 별도 테스트 DB와 모의 AI를 사용했으며, 실제 HCX 합성 전사문 15건과 CLOVA Speech→HCX 합성 음성 2건 검증은 분리해 기록했습니다. 형식 통과는 의미 정확도의 보증이 아닙니다.
-
-추가된 화면은 작성 중인 이야기 목록과 비밀번호 복구입니다. 이전 입력 복구, 현재 revision의 처리 상태, 계정 전환 시 화면 초기화, 기기 일일 알림도 보완했습니다. 기존 홈·서재 스타일과 3D 모델은 유지했습니다. 비밀번호 복구는 로컬 SMTP 수신기로 발송→링크→재설정→재로그인까지 검사했으며, 실제 메일 서비스 설정은 별도입니다.
-
-TTS·음성 복제는 이번 점검에서 제외했습니다. Android/iOS 설치·실제 녹음·사진 선택·원음 재생·OS 알림 권한과 수신은 실기기 검증이 필요합니다. 일일 알림은 기기 로컬 예약이며 댓글 등 사건별 원격 푸시는 포함하지 않습니다. 배포 HTTPS·메일 서비스·DB/파일 백업과 복구 확인도 운영 전 준비 사항입니다. 기존 사용자 기록은 새 프롬프트로 자동 재작성하지 않습니다.
-
-- [전체 점검·완성 현황](output/담소_전체점검_및_완성현황_20261123.html)
+- **비동기 처리** · 전사와 요약을 별도 작업으로 실행합니다. 워커는 결과를 저장하기 전에 답변 리비전을 확인합니다. 그사이 답변이 바뀌었다면 이전 처리 결과를 저장하지 않습니다. [작업 처리 코드](damso-server/backend/app/processing.py)
+- **공개 권한** · 작성자가 공개한 본문은 연결된 가족이 읽을 수 있습니다. 원문과 원음은 각각 공유하거나 해제할 수 있습니다. [답변 API](damso-server/backend/app/api/routes/answers.py)
+- **개발 검증** · 저장소 루트에서 `npm test --prefix damso-mobile`로 9개 단위 테스트를 실행할 수 있습니다. [모바일 개발 기록](damso-mobile/README.md) · [백엔드 실행 가이드](damso-server/backend/RUNBOOK.md)
