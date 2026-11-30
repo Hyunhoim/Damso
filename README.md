@@ -105,4 +105,4 @@ uv sync --python 3.14
 
 - **비동기 처리** · 전사와 요약을 별도 작업으로 실행합니다. 워커는 결과를 저장하기 전에 답변 리비전을 확인합니다. 그사이 답변이 바뀌었다면 이전 처리 결과를 저장하지 않습니다. [작업 처리 코드](damso-server/backend/app/processing.py)
 - **공개 권한** · 작성자가 공개한 본문은 연결된 가족이 읽을 수 있습니다. 원문과 원음은 각각 공유하거나 해제할 수 있습니다. [답변 API](damso-server/backend/app/api/routes/answers.py)
-- **개발 검증** · 저장소 루트에서 `npm test --prefix damso-mobile`로 9개 단위 테스트를 실행할 수 있습니다. [모바일 개발 기록](damso-mobile/README.md) · [백엔드 실행 가이드](damso-server/backend/RUNBOOK.md)
+- **개발 검증** · 저장소 루트에서 `npm test --prefix damso-mobile`로 25개 단위 테스트를 실행할 수 있습니다. [모바일 개발 기록](damso-mobile/README.md) · [백엔드 실행 가이드](damso-server/backend/RUNBOOK.md)
