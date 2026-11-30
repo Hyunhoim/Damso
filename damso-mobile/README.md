@@ -4,8 +4,9 @@ Expo SDK 56 / React Native 0.85.3 / React 19.2 / TypeScript. 같은 화면을 Re
 
 ## 실행
 
-1. `damso-server/backend`에서 `.venv/Scripts/python.exe -X utf8 scripts/run-local.py`로 PostgreSQL·API·AI 워커를 실행합니다.
+1. `damso-server/backend`에서 `.venv/Scripts/python.exe -X utf8 scripts/run-local.py`(macOS는 `.venv/bin/python scripts/run-local.py`)로 PostgreSQL·API·AI 워커를 실행합니다.
 2. 저장소 루트에서 `powershell -ExecutionPolicy Bypass -File scripts/start-damso-preview.ps1`을 실행합니다.
+   macOS·Linux는 1~2단계 대신 저장소 루트에서 `scripts/damso.sh start`(종료는 `stop`)를 실행합니다.
 3. <http://localhost:8081>에서 첫 설정 → 가입/로그인 → 가족 연결을 진행합니다.
 
 기존 포트의 프로세스를 강제로 종료하지 않습니다. 수동 실행은 `damso-mobile`에서 `npm run web`, `damso-library`에서 `npm run web:dev`입니다. 처음 설치할 때는 각 폴더에서 `npm ci`를 실행합니다.
@@ -51,6 +52,6 @@ Expo SDK 56 / React Native 0.85.3 / React 19.2 / TypeScript. 같은 화면을 Re
 
 2026-10-21 연결 작업에서 모바일 단위 검사 18개와 백엔드 통합 검사 85개가 통과했습니다. 브라우저 검증은 별도 테스트 API와 가상 가족 데이터를 사용하며 실제 사용자 DB·AI 키를 사용하지 않습니다. 준비된 요약 초안으로 화면 공개 흐름을 검사하는 것은 새 STT·LLM 실호출 평가와 구분합니다.
 
-남은 기능은 TTS·목소리 복제, 휴대폰 푸시·예약 알림 발송, 이메일 비밀번호 복구 화면입니다. 희망 알림 시간은 저장하지만 예약 발송으로 표시하지 않습니다. Android/iOS 실기기의 보안 저장·녹음·사진 선택·원음 청취 및 네이티브 빌드는 별도 확인이 필요합니다.
+목소리 등록(설정 → 내 목소리)과 이야기 화면의 ‘내 목소리로 읽어 주기’는 2026-11-30에 연결했습니다. 남은 기능은 휴대폰 푸시·예약 알림 발송, 이메일 비밀번호 복구 화면입니다. 희망 알림 시간은 저장하지만 예약 발송으로 표시하지 않습니다. Android/iOS 실기기의 보안 저장·녹음·사진 선택·원음 청취 및 네이티브 빌드는 별도 확인이 필요합니다.
 
 Expo 전이 의존성의 기존 보안 경고(높음 19, 보통 10)는 이번 연결 작업에서 강제 버전 변경하지 않았습니다. 외부 배포 전 SDK 보안 패치와 영향 범위를 확인해야 합니다.
