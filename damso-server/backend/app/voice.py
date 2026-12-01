@@ -10,6 +10,7 @@ import threading
 import uuid
 import wave
 from datetime import timedelta
+from importlib import import_module
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -45,9 +46,9 @@ def available() -> bool:
     if _READY:
         return True
     try:
-        import omnivoice  # noqa: F401
         from huggingface_hub import snapshot_download
 
+        import_module("omnivoice")
         snapshot_download(
             settings.TTS_MODEL,
             cache_dir=str(settings.TTS_MODEL_DIR),
@@ -71,17 +72,17 @@ def load_model() -> Any:
     global _MODEL
     with _LOCK:
         if _MODEL is None:
-            import torch
             from huggingface_hub import snapshot_download
-            from omnivoice import OmniVoice
 
+            torch = import_module("torch")
+            omnivoice = import_module("omnivoice")
             local = snapshot_download(
                 settings.TTS_MODEL,
                 cache_dir=str(settings.TTS_MODEL_DIR),
                 local_files_only=True,
             )
             mps = torch.backends.mps.is_available()
-            _MODEL = OmniVoice.from_pretrained(
+            _MODEL = omnivoice.OmniVoice.from_pretrained(
                 local,
                 device_map="mps" if mps else "cpu",
                 dtype=torch.float16 if mps else torch.float32,
