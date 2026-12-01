@@ -18,7 +18,7 @@ export type Family = { status: 'unlinked' | 'waiting' | 'connected'; family_id: 
 type ServerStory = { id: string; author_id: string; author_role: Role; author_story_label: string; story_date: string; title: string; question: string; text: string };
 type LibraryPage = { data: ServerStory[]; next_skip: number | null };
 type Backend = {
-  audioSource: (id: string) => Promise<{ uri: string; headers?: Record<string, string> }>; readPhoto: (id: string) => Promise<string>;
+  audioSource: (id: string) => Promise<{ uri: string; headers?: Record<string, string> }>; speechSource: (answerId: string) => Promise<{ uri: string; headers?: Record<string, string> }>; readPhoto: (id: string) => Promise<string>;
   ready: boolean; error: string; preview: boolean; startPreview: () => void; connected: boolean; profile: Profile | null; family: Family | null;
   questions: Questions | null; stories: Story[]; nextPage: number | null; loadMore: () => Promise<void>;
   api: <T>(path: string, body?: unknown, method?: string) => Promise<T>; refresh: () => Promise<void>;
@@ -121,6 +121,14 @@ export function BackendProvider({ children }: { children: ReactNode }) {
     if (version !== client.version()) throw new Error('계정 연결이 변경됐어요.');
     return { uri: URL.createObjectURL(blob) };
   }, [client]);
+  const speechSource = useCallback(async (answerId: string) => {
+    if (!/^[0-9a-f-]{36}$/i.test(answerId)) throw new Error('올바른 이야기가 아니에요.');
+    const version = client.version(); const path = `/library/${answerId}/speech/content`;
+    if (Platform.OS !== 'web') return { uri: base + path, headers: await client.headers() };
+    const response = await client.request(path, { cache: 'no-store' }); const blob = await response.blob();
+    if (version !== client.version()) throw new Error('계정 연결이 변경됐어요.');
+    return { uri: URL.createObjectURL(blob) };
+  }, [client]);
   const readPhoto = useCallback(async (id: string): Promise<string> => {
     const version = client.version(); const response = await client.request(`/photos/${encodeURIComponent(id)}/content`); const blob = await response.blob();
     return new Promise((resolve, reject) => {
@@ -129,6 +137,6 @@ export function BackendProvider({ children }: { children: ReactNode }) {
       reader.onerror = () => reject(new Error('사진을 읽지 못했어요.')); reader.readAsDataURL(blob);
     });
   }, [client]);
-  return <Context.Provider value={{ audioSource, readPhoto, ready, error, reminderError, preview, startPreview: () => setPreview(true), connected: !!profile, profile, family, questions, stories, nextPage, loadMore, api, publicRequest: client.publicRequest, connectSocial, refresh, connect, signup, updateProfile, updateFamilyLabel, disconnect: client.logout, clearSession: client.clear }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ audioSource, speechSource, readPhoto, ready, error, reminderError, preview, startPreview: () => setPreview(true), connected: !!profile, profile, family, questions, stories, nextPage, loadMore, api, publicRequest: client.publicRequest, connectSocial, refresh, connect, signup, updateProfile, updateFamilyLabel, disconnect: client.logout, clearSession: client.clear }}>{children}</Context.Provider>;
 }
 export function useBackend() { const value = useContext(Context); if (!value) throw new Error('BackendProvider is required'); return value; }

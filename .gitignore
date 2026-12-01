@@ -17,4 +17,5 @@
 
 # Local research/build scratch files
 /tmp/
+/output/
 /.chart-data-*/

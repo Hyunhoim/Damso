@@ -14,8 +14,9 @@ Expo SDK 58 / React Native 0.88.1 / React 19.3 / TypeScript. 같은 화면을 Re
 
 ## 실행
 
-1. `damso-server/backend`에서 `.venv/Scripts/python.exe -X utf8 scripts/run-local.py`로 PostgreSQL·API·AI 워커를 실행합니다.
+1. `damso-server/backend`에서 `.venv/Scripts/python.exe -X utf8 scripts/run-local.py`(macOS는 `.venv/bin/python scripts/run-local.py`)로 PostgreSQL·API·AI 워커를 실행합니다.
 2. 저장소 루트에서 `powershell -ExecutionPolicy Bypass -File scripts/start-damso-preview.ps1`을 실행합니다.
+   macOS·Linux는 1~2단계 대신 저장소 루트에서 `scripts/damso.sh start`(종료는 `stop`)를 실행합니다.
 3. <http://localhost:8081>에서 첫 설정 → 가입/로그인 → 가족 연결을 진행합니다.
 
 기존 포트의 프로세스를 강제로 종료하지 않습니다. 수동 실행은 `damso-mobile`에서 `npm run web`, `damso-library`에서 `npm run web:dev`입니다. 처음 설치할 때는 각 폴더에서 `npm ci`를 실행합니다.
@@ -62,6 +63,8 @@ Expo SDK 58 / React Native 0.88.1 / React 19.3 / TypeScript. 같은 화면을 Re
 2026-11-23 서버 93개·모바일 21개 회귀 검사, 타입·린트, Expo doctor 20/20, 웹·Android·iOS JS/에셋 export를 확인했습니다. 네이티브 APK/IPA 설치 검증과는 다릅니다. Expo SDK를 58로 갱신했고 관련 의존성을 정렬했으므로 이전 SDK의 네이티브 앱을 재사용하지 마세요. npm audit는 모바일·3D 각각 0건입니다. fingerprint 개발 도구의 minimatch 보안 패치는 package.json의 좁은 override로 고정했습니다.
 
 브라우저 E2E는 전용 damso_test DB·가상 가족·결정적인 모의 AI를 사용합니다. 실제 HCX 15건 및 Speech→HCX 합성 음성 2건 검증과 구분합니다. 원문에 없는 전제의 질문·불확실성 축약이 남을 수 있어 사용자가 요약을 확인·수정한 뒤 공개합니다.
+
+목소리 등록(설정 → 내 목소리)과 이야기 화면의 ‘내 목소리로 읽어 주기’는 2026-11-30에 연결했습니다. 남은 기능은 댓글 등 사건별 원격 푸시 알림입니다. Android/iOS 실기기의 보안 저장·녹음·사진 선택·원음 청취 및 네이티브 빌드는 별도 확인이 필요합니다.
 
 작성 중인 이야기 목록 `/drafts`에서 서버 초안을 재개하거나 확인 후 삭제합니다. 재답변 실패 시 직전 입력으로 되돌려 새 revision으로 다시 처리할 수 있습니다. 본인만 이전 입력을 조회·복구합니다. 비밀번호 복구 `/reset-password`는 SMTP가 필요하며 미설정·발송 거절을 성공으로 표시하지 않습니다. 재설정 링크는 한 번만 쓸 수 있고 기존 로그인 세션을 폐기합니다.
 

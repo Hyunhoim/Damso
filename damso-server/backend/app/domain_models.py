@@ -178,6 +178,7 @@ class Answer(SQLModel, table=True):
     status: str = Field(default="draft", max_length=16)
     share_audio: bool = False
     share_original: bool = False
+    share_voice: bool = False
     revision: int = 1
     story_date: date | None = Field(default=None, index=True)
     created_at: datetime = timestamp()
@@ -293,3 +294,38 @@ class StoryPhoto(SQLModel, table=True):
     height: int
     byte_size: int
     created_at: datetime = timestamp()
+
+
+class VoiceProfile(SQLModel, table=True):
+    """One consented voice sample per user; only that user's own stories use it."""
+
+    user_id: uuid.UUID = Field(
+        foreign_key="user.id", ondelete="CASCADE", primary_key=True
+    )
+    consented_at: datetime = timestamp()
+    duration_seconds: float
+    sample_text: str | None = Field(default=None, sa_column=Column(Text))
+    created_at: datetime = timestamp()
+
+
+class StorySpeech(SQLModel, table=True):
+    """Synthesized reading of one published story in its author's cloned voice."""
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'ready', 'failed')",
+            name="ck_storyspeech_status",
+        ),
+    )
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    answer_id: uuid.UUID = Field(
+        foreign_key="answer.id", ondelete="CASCADE", unique=True
+    )
+    author_id: uuid.UUID = Field(foreign_key="user.id", ondelete="CASCADE", index=True)
+    text_hash: str = Field(max_length=64)
+    status: str = Field(default="queued", max_length=16)
+    error_code: str | None = Field(default=None, max_length=40)
+    attempts: int = 0
+    duration_seconds: float | None = None
+    created_at: datetime = timestamp()
+    updated_at: datetime = timestamp()

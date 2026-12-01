@@ -36,10 +36,7 @@ def test_photo_story_album_permissions_and_metadata(client):
     photo = result.json()
     assert photo["width"] == 50 and photo["height"] == 30
     content = client.get(photo["content_url"], headers=child["headers"])
-    assert (
-        content.status_code == 200
-        and "no-store" in content.headers["cache-control"]
-    )
+    assert content.status_code == 200 and "no-store" in content.headers["cache-control"]
     with Image.open(io.BytesIO(content.content)) as image:
         assert image.format == "JPEG" and not image.getexif()
     assert client.get(photo["content_url"]).status_code == 401

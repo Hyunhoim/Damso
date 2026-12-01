@@ -1,4 +1,4 @@
-"""CLOVA Speech -> HCX-007 worker. TTS remains separate."""
+"""Local Whisper -> Claude worker, then queued voice readings (OmniVoice)."""
 
 import argparse
 import logging
@@ -10,6 +10,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.llm import configured_provider
 from app.processing import process_one
 from app.speech import configured_provider as configured_speech_provider
+from app.voice import configured_provider as configured_voice_provider
+from app.voice import process_speech_one
 
 logger = logging.getLogger(__name__)
 
@@ -26,16 +28,21 @@ def main() -> None:
     while not stop.is_set():
         provider = configured_provider()
         speech = configured_speech_provider()
-        current = (bool(speech), bool(provider))
+        voice = configured_voice_provider()
+        current = (bool(speech), bool(provider), bool(voice))
         if current != last_configured:
             logger.info(
-                "CLOVA Speech %s; HCX-007 %s",
-                "configured" if speech else "waiting for API settings",
+                "Whisper %s; Claude %s; voice cloning %s",
+                "ready" if speech else "waiting for model download",
                 "configured" if provider else "waiting for API key",
+                "ready" if voice else "not installed or model missing",
             )
             last_configured = current
         try:
-            processed = process_one(stt=speech, llm=provider)
+            # Answers come first; a reading can take minutes on this machine.
+            processed = process_one(stt=speech, llm=provider) or process_speech_one(
+                tts=voice, stt=speech
+            )
         except SQLAlchemyError:
             # Avoid emitting SQL parameters, originals, or provider credentials.
             logger.warning("Database unavailable; worker will retry")

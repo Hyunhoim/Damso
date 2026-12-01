@@ -1,36 +1,40 @@
 import io
 import json
-import logging
 import wave
-from email import policy
-from email.parser import BytesParser
+from types import SimpleNamespace
 
 import av
-import httpx
+import httpx2
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
+from app import speech as speech_module
 from app.api.routes import llm_setup
 from app.core.config import settings
-from app.llm import HCXProvider, ProviderError, provider_status, save_credential
+from app.llm import ClaudeProvider, ProviderError, provider_status, save_credential
 from app.main import app
 from app.processing import process_one
-from app.speech import (
-    ClovaSpeechProvider,
-    SpeechCredential,
-    credential,
-    wav_for_speech,
-)
-from app.speech import (
-    save_credential as save_speech_credential,
-)
+from app.speech import WhisperProvider, wav_for_speech
 from integration.test_flows import API, draft, pair, submit, upload, wav_file
 from integration.test_llm import KEY, response
 
-URL = "https://clovaspeech-gw.ncloud.com/external/v1/1234/synthetic-invoke-key-not-real"
-SECRET = "synthetic-speech-secret-key-not-real"
-CONFIG = SpeechCredential(secret_key=SECRET, invoke_url=URL)
+
+class StubModel:
+    """Stands in for faster_whisper.WhisperModel; no model file or network."""
+
+    def __init__(self, *texts, error=None):
+        self.texts, self.error, self.calls = texts, error, []
+
+    def transcribe(self, samples, **options):
+        self.calls.append((samples, options))
+        if self.error:
+            raise self.error
+        return (SimpleNamespace(text=text) for text in self.texts), None
+
+
+def whisper(*texts, error=None):
+    return WhisperProvider(model=StubModel(*texts, error=error))
 
 
 def audio_path(tmp_path):
@@ -39,62 +43,25 @@ def audio_path(tmp_path):
     return path
 
 
-def test_speech_request_uploads_wav_and_keeps_credentials_out_of_logs(tmp_path, caplog):
-    def handler(request):
-        assert str(request.url) == URL + "/recognizer/upload"
-        assert request.headers["x-clovaspeech-api-key"] == SECRET
-        multipart = BytesParser(policy=policy.default).parsebytes(
-            b"Content-Type: "
-            + request.headers["content-type"].encode()
-            + b"\r\n\r\n"
-            + request.content
-        )
-        parts = {
-            part.get_param("name", header="content-disposition"): part.get_payload(
-                decode=True
-            )
-            for part in multipart.iter_parts()
-        }
-        params = json.loads(parts["params"])
-        assert params["completion"] == "sync" and params["language"] == "ko-KR"
-        assert (
-            params["diarization"] == {"enable": False} and not params["sed"]["enable"]
-        )
-        with wave.open(io.BytesIO(parts["media"])) as recording:
-            assert (
-                recording.getframerate(),
-                recording.getnchannels(),
-                recording.getsampwidth(),
-            ) == (16000, 1, 2)
-            assert recording.getnframes() == 1600
-        assert SECRET.encode() not in request.content
-        return httpx.Response(
-            200, json={"result": "COMPLETED", "text": " 어머니와 시장에 갔어요. "}
-        )
-
-    caplog.set_level(logging.INFO, logger="httpx")
-    result = ClovaSpeechProvider(
-        CONFIG, transport=httpx.MockTransport(handler)
-    ).transcribe(audio_path(tmp_path), language="ko")
-    assert result == "어머니와 시장에 갔어요."
-    assert (
-        SECRET not in caplog.text and "synthetic-invoke-key-not-real" not in caplog.text
-    )
+def test_whisper_receives_local_16k_mono_samples_and_joins_segments(tmp_path):
+    provider = whisper(" 첫 월급으로 ", "", "내복을 사드렸어요.")
+    text = provider.transcribe(audio_path(tmp_path), language="ko")
+    assert text == "첫 월급으로 내복을 사드렸어요."
+    samples, options = provider.model.calls[0]
+    assert samples.dtype == np.float32 and samples.ndim == 1 and len(samples) > 0
+    assert float(np.abs(samples).max()) <= 1.0
+    assert options["language"] == "ko" and options["vad_filter"] is True
+    with pytest.raises(ProviderError, match="INVALID_INPUT"):
+        provider.transcribe(audio_path(tmp_path), language="en")
+    assert len(provider.model.calls) == 1
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://127.0.0.1/private",
-        URL + "?redirect=x",
-        URL + "/recognizer/upload",
-        URL.replace(".com", ".com.attacker.example"),
-        "https://user:pass@clovaspeech-gw.ncloud.com/external/v1/1/invoke-key",
-    ],
-)
-def test_speech_credentials_accept_only_official_domain_url(url):
-    with pytest.raises(ValidationError):
-        SpeechCredential(secret_key=SECRET, invoke_url=url)
+def test_stt_is_configured_only_when_the_model_is_on_disk(monkeypatch):
+    # scripts/test-backend.py points WHISPER_MODEL_DIR at an empty folder.
+    monkeypatch.setattr(speech_module, "_READY", False)
+    assert speech_module.available() is False
+    assert speech_module.configured_provider() is None
+    assert provider_status()["stt"] == "not_configured"
 
 
 def test_audio_conversion_accepts_webm_and_enforces_decoded_duration(
@@ -125,67 +92,46 @@ def test_audio_conversion_accepts_webm_and_enforces_decoded_duration(
         wav_for_speech(path)
 
 
-@pytest.mark.parametrize(
-    ("status", "code"),
-    [
-        (401, "AUTH_FAILED"),
-        (403, "ACCESS_DENIED"),
-        (429, "RATE_LIMITED"),
-        (500, "PROVIDER_UNAVAILABLE"),
-        (302, "REQUEST_REJECTED"),
-    ],
-)
-def test_speech_errors_are_sanitized_and_redirects_not_followed(tmp_path, status, code):
-    calls = []
-
-    def handler(request):
-        calls.append(request)
-        return httpx.Response(
-            status, text=SECRET + URL, headers={"Location": "http://127.0.0.1/"}
-        )
-
-    with pytest.raises(ProviderError, match=code):
-        ClovaSpeechProvider(CONFIG, transport=httpx.MockTransport(handler)).transcribe(
+def test_model_failures_are_sanitized(tmp_path, monkeypatch):
+    with pytest.raises(ProviderError) as failed:
+        whisper(error=RuntimeError("secret path /private/model")).transcribe(
             audio_path(tmp_path), language="ko"
         )
-    assert len(calls) == 1
+    assert str(failed.value) == "PROVIDER_FAILED"
+
+    def missing():
+        raise OSError("model missing")
+
+    monkeypatch.setattr(speech_module, "load_model", missing)
+    with pytest.raises(ProviderError, match="PROVIDER_UNAVAILABLE"):
+        WhisperProvider().transcribe(audio_path(tmp_path), language="ko")
 
 
 @pytest.mark.parametrize(
-    ("data", "code"),
+    ("texts", "code"),
     [
-        ({"result": "SUCCEEDED", "text": "대기"}, "INCOMPLETE_OUTPUT"),
-        ({"result": "COMPLETED", "text": " "}, "NO_SPEECH"),
-        ({"result": "COMPLETED", "text": 123}, "INVALID_PROVIDER_OUTPUT"),
-        ({"result": "COMPLETED", "text": "a" * 20001}, "INVALID_PROVIDER_OUTPUT"),
+        ((), "NO_SPEECH"),
+        ((" ", ""), "NO_SPEECH"),
+        (("a" * 20001,), "INVALID_PROVIDER_OUTPUT"),
     ],
 )
-def test_unusable_transcript_is_not_accepted(tmp_path, data, code):
+def test_unusable_transcript_is_not_accepted(tmp_path, texts, code):
     with pytest.raises(ProviderError, match=code):
-        ClovaSpeechProvider(
-            CONFIG,
-            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=data)),
-        ).transcribe(audio_path(tmp_path), language="ko")
+        whisper(*texts).transcribe(audio_path(tmp_path), language="ko")
 
 
-def test_stt_success_queues_llm_and_only_confirmed_summary_reaches_library(client):
+def test_stt_success_queues_llm_and_only_confirmed_summary_reaches_library(
+    client, monkeypatch
+):
     parent, child = pair(client)
-    save_speech_credential(CONFIG)
+    monkeypatch.setattr(speech_module, "available", lambda: True)
     save_credential(KEY)
     asset = upload(client, parent)
     answer = draft(client, parent, audio_id=asset["id"])
     transcript = "첫 월급으로 어머니께 내복을 사드렸어요."
     summary = "첫 월급으로 어머니께 내복을 사드렸다고 해요."
     assert provider_status() == {"stt": "configured", "llm": "configured"}
-    speech = ClovaSpeechProvider(
-        CONFIG,
-        transport=httpx.MockTransport(
-            lambda _: httpx.Response(
-                200, json={"result": "COMPLETED", "text": transcript}
-            )
-        ),
-    )
-    assert process_one(stt=speech)
+    assert process_one(stt=whisper(transcript))
     state = client.get(
         f"{API}/answers/{answer['id']}/processing", headers=parent["headers"]
     ).json()
@@ -195,13 +141,13 @@ def test_stt_success_queues_llm_and_only_confirmed_summary_reaches_library(clien
     ]
 
     def handler(request):
-        data = json.loads(json.loads(request.content)["messages"][1]["content"])
+        data = json.loads(json.loads(request.content)["messages"][0]["content"])
         assert data["original_text"] == transcript
         return response(
             {"summary": summary, "follow_up_question": "어떤 말씀을 하셨나요?"}
         )
 
-    assert process_one(llm=HCXProvider(KEY, transport=httpx.MockTransport(handler)))
+    assert process_one(llm=ClaudeProvider(KEY, transport=httpx2.MockTransport(handler)))
     private = client.get(
         f"{API}/answers/{answer['id']}", headers=parent["headers"]
     ).json()
@@ -222,13 +168,7 @@ def test_no_speech_stops_chain_without_fabricated_summary(client):
     parent, _ = pair(client)
     asset = upload(client, parent)
     answer = draft(client, parent, audio_id=asset["id"])
-    speech = ClovaSpeechProvider(
-        CONFIG,
-        transport=httpx.MockTransport(
-            lambda _: httpx.Response(200, json={"result": "COMPLETED", "text": ""})
-        ),
-    )
-    assert process_one(stt=speech)
+    assert process_one(stt=whisper())
     state = client.get(
         f"{API}/answers/{answer['id']}/processing", headers=parent["headers"]
     ).json()
@@ -239,63 +179,42 @@ def test_no_speech_stops_chain_without_fabricated_summary(client):
     assert private["transcript"] is None and private["summary_draft"] is None
 
 
-def test_setup_registers_separate_speech_secret_without_echo_and_tests_audio(
-    monkeypatch,
-):
+def test_setup_reports_local_stt_and_tests_audio_without_saving(monkeypatch):
     monkeypatch.setattr(settings, "ENABLE_LLM_SETUP_UI", True)
     with TestClient(
         app, base_url="http://127.0.0.1:8000", client=("127.0.0.1", 100)
     ) as local:
-        path = "/dev/llm/speech/key"
         headers = {
             "X-Damso-Setup": llm_setup.SETUP_TOKEN,
             "Origin": "http://127.0.0.1:8000",
         }
-        body = {"secret_key": SECRET, "invoke_url": URL}
-        assert local.post(path, json=body).status_code == 403
-        rejected = local.post(path, headers=headers, json={**body, "unexpected": True})
+        status = local.get("/dev/llm/status").json()
+        assert status["stt"] == "not_configured" and "Whisper" in status["stt_model"]
+        # The former CLOVA key endpoint is gone; nothing accepts an STT secret.
         assert (
-            rejected.status_code == 422
-            and SECRET not in rejected.text
-            and URL not in rejected.text
+            local.post(
+                "/dev/llm/speech/key", headers=headers, json={"secret_key": "x" * 20}
+            ).status_code
+            == 404
         )
-        saved = local.post(path, headers=headers, json=body)
+        files = {"file": ("recording.wav", wav_file(), "audio/wav")}
         assert (
-            saved.status_code == 200
-            and SECRET not in saved.text
-            and URL not in saved.text
+            local.post("/dev/llm/speech/test", headers=headers, files=files).status_code
+            == 409
         )
-        status = local.get("/dev/llm/status")
-        assert status.json()["stt"] == "configured" and URL not in status.text
-        assert credential() is not None
         monkeypatch.setattr(
             llm_setup,
             "configured_speech_provider",
-            lambda: ClovaSpeechProvider(
-                CONFIG,
-                transport=httpx.MockTransport(
-                    lambda _: httpx.Response(
-                        200,
-                        json={
-                            "result": "COMPLETED",
-                            "text": "어머니께 내복을 사드렸어요.",
-                        },
-                    )
-                ),
-            ),
+            lambda: whisper("어머니께 내복을 사드렸어요."),
         )
         monkeypatch.setattr(
             llm_setup,
             "configured_provider",
-            lambda: HCXProvider(
-                KEY, transport=httpx.MockTransport(lambda _: response())
+            lambda: ClaudeProvider(
+                KEY, transport=httpx2.MockTransport(lambda _: response())
             ),
         )
-        tested = local.post(
-            "/dev/llm/speech/test",
-            headers=headers,
-            files={"file": ("recording.wav", wav_file(), "audio/wav")},
-        )
+        tested = local.post("/dev/llm/speech/test", headers=headers, files=files)
         assert tested.status_code == 200 and tested.json()["saved_to_library"] is False
         assert tested.json()["transcript"] == "어머니께 내복을 사드렸어요."
         assert not list((settings.STORAGE_ROOT.parent / "setup-tests").glob("*"))

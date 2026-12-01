@@ -5,7 +5,7 @@
 | 브랜치 | 담당 범위 |
 | --- | --- |
 | `main` | 검증한 작업을 병합하는 통합 기준 |
-| `Agent-Core` | STT·LLM 제공자 연결, 공통 프롬프트, 요약·꼬리질문 생성 및 AI 검증 |
+| `Agent-Core` | STT(로컬 Whisper)·LLM(Claude) 제공자 연결, 공통 프롬프트, 요약·꼬리질문 생성 및 AI 검증 |
 | `Frontend` | `damso-mobile/`, `damso-library/`, 화면과 API 연결, 사용자 인터랙션 |
 | `backend` | 인증·가족·질문·서재 API, PostgreSQL·Alembic, 작업 큐·파일 권한·운영 |
 
@@ -14,7 +14,7 @@
 - AI 코드는 현재 `damso-server/backend/app/llm.py`, `speech.py`, `prompts/`, `summary_styles.py`에 있습니다. 실제 파일 위치는 유지합니다.
 - 서버 API·스키마·마이그레이션은 `backend`에서 관리합니다. AI 결과 스키마나 작업 큐처럼 양쪽에 영향을 주는 변경은 함께 확인합니다.
 - 공통 API 규약은 `damso-server/backend/API_CONTRACT.md`를 기준으로 맞춥니다.
-- TTS·음성 클로닝은 준비 중이며 별도 `TTS` 브랜치 대신 AI 담당 범위에서 연동 규약을 관리합니다.
+- TTS·음성 클로닝은 `damso-server/backend/app/voice.py`(OmniVoice, 로컬)에 있으며 AI 담당 범위에서 관리합니다.
 
 ## 통합 방법
 

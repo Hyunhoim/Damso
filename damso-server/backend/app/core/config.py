@@ -40,15 +40,19 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     NAVER_CLIENT_ID: str = ""
     NAVER_CLIENT_SECRET: str = ""
-    CLOVA_CONFIG_FILE: Path = (
-        Path(__file__).resolve().parents[2] / "data" / "integrations" / "clova.json"
+    ANTHROPIC_CONFIG_FILE: Path = (
+        Path(__file__).resolve().parents[2] / "data" / "integrations" / "anthropic.json"
     )
-    CLOVA_SPEECH_CONFIG_FILE: Path = (
-        Path(__file__).resolve().parents[2]
-        / "data"
-        / "integrations"
-        / "clova-speech.json"
-    )
+    # Local speech-to-text. "large-v3-turbo" is accurate; "small" is lighter and faster.
+    WHISPER_MODEL: str = "large-v3-turbo"
+    WHISPER_MODEL_DIR: Path = Path(__file__).resolve().parents[2] / "data" / "whisper"
+    WHISPER_TIMEOUT_SECONDS: int = 600
+    # Local voice cloning (optional extra: uv sync --extra tts).
+    TTS_MODEL: str = "k2-fsa/OmniVoice"
+    TTS_MODEL_DIR: Path = Path(__file__).resolve().parents[2] / "data" / "tts"
+    VOICE_SAMPLE_MIN_SECONDS: int = 5
+    VOICE_SAMPLE_MAX_SECONDS: int = 30
+    SPEECH_MAX_CHARS: int = 3000
     BACKEND_CORS_ORIGINS: list[str] = ["http://127.0.0.1:8081"]
     FRONTEND_HOST: str = "http://localhost:8081"
     FASTAPI_ENV: Literal["development"] | None = None

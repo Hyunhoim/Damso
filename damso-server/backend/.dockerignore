@@ -16,4 +16,7 @@ checks
 tests
 integration
 data
+*.md
+scripts/test-*.py
+scripts/evaluate-ai.py
 

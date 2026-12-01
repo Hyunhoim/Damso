@@ -56,6 +56,7 @@ class AnswerSubmit(StrictInput):
 class AnswerSharing(StrictInput):
     share_original: bool | None = None
     share_audio: bool | None = None
+    share_voice: bool | None = None
 
 
 class CommentInput(StrictInput):

@@ -1,25 +1,26 @@
-"""HCX-007 adapter and private, hot-reloadable credentials. No STT/TTS client."""
+"""Claude adapter and private, hot-reloadable credentials. No STT/TTS client."""
 
 import json
 import os
 import secrets
-import time
-import uuid
 from pathlib import Path
 from typing import Any
 
-import httpx
+import anthropic
+import httpx2
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
 from app.core.config import settings
 from app.domain_schemas import ModelResult
 from app.summary_styles import STYLE_INSTRUCTIONS, SummaryStyle, automatic_ending
 
-MODEL = "HCX-007"
-ENDPOINT = "https://clovastudio.stream.ntruss.com/v3/chat-completions/HCX-007"
+MODEL = "claude-opus-5-5"
+BASE_URL = "https://api.anthropic.com"
+# A safety decline is re-run server-side on Anthropic's recommended fallback model.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
 PROMPT_VERSION = "damso-v1.11"
 PROMPT_PATH = Path(__file__).parent / "prompts" / "damso_v1.txt"
-MAX_RESPONSE_BYTES = 256 * 1024
+MAX_OUTPUT_TOKENS = 16000
 
 
 class ProviderError(Exception):
@@ -28,24 +29,24 @@ class ProviderError(Exception):
         super().__init__(code)
 
 
-class ClovaCredential(BaseModel):
+class ClaudeCredential(BaseModel):
     model_config = ConfigDict(extra="forbid")
     api_key: SecretStr
 
 
-def credential() -> ClovaCredential | None:
+def credential() -> ClaudeCredential | None:
     try:
-        raw = settings.CLOVA_CONFIG_FILE.read_bytes()
+        raw = settings.ANTHROPIC_CONFIG_FILE.read_bytes()
         if len(raw) > 4096:
             return None
-        value = ClovaCredential.model_validate_json(raw)
+        value = ClaudeCredential.model_validate_json(raw)
         return value if value.api_key.get_secret_value() else None
     except OSError, ValueError:
         return None
 
 
 def save_credential(key: SecretStr) -> None:
-    target = settings.CLOVA_CONFIG_FILE
+    target = settings.ANTHROPIC_CONFIG_FILE
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     staged = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
     try:
@@ -58,16 +59,16 @@ def save_credential(key: SecretStr) -> None:
 
 
 def provider_status() -> dict[str, str]:
-    from app.speech import credential as speech_credential
+    from app.speech import available as speech_available
 
     return {
-        "stt": "configured" if speech_credential() else "not_configured",
+        "stt": "configured" if speech_available() else "not_configured",
         "llm": "configured" if credential() else "not_configured",
     }
 
 
 def output_schema(ending: str = "") -> dict[str, Any]:
-    # CLOVA supports a subset of JSON schema. Empty string represents no question.
+    # Structured outputs need closed objects. Empty string represents no question.
     return {
         "type": "object",
         "properties": {
@@ -91,12 +92,13 @@ def output_schema(ending: str = "") -> dict[str, Any]:
             },
         },
         "required": ["status", "title", "summary", "follow_up_question"],
+        "additionalProperties": False,
     }
 
 
-class HCXProvider:
+class ClaudeProvider:
     def __init__(
-        self, key: SecretStr, *, transport: httpx.BaseTransport | None = None
+        self, key: SecretStr, *, transport: httpx2.BaseTransport | None = None
     ) -> None:
         self.key = key
         self.transport = transport
@@ -117,6 +119,7 @@ class HCXProvider:
             or len(author_name) > 255
         ):
             raise ProviderError("INVALID_INPUT")
+        ending = automatic_ending(original_text) if summary_style == "auto" else ""
         length_guide = (
             f"\n[이번 입력의 요약 분량]\n실제 입력은 {len(original_text)}자다. "
             f"요약은 약 {min(500, len(original_text) // 2)}~{min(800, len(original_text) * 3 // 4)}자, "
@@ -125,95 +128,70 @@ class HCXProvider:
             if len(original_text) > 180
             else ""
         )
-        payload = {
-            "messages": [
-                {
-                    "role": "system",
-                    "content": PROMPT_PATH.read_text(encoding="utf-8")
-                    + "\n[이번 요약의 문체]\n"
-                    + STYLE_INSTRUCTIONS[summary_style]
-                    + (
-                        "\n[문장 종결어미 기준]\n" + automatic_ending(original_text)
-                        if summary_style == "auto"
-                        else ""
-                    )
-                    + length_guide,
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {
-                            "question": question,
-                            "original_text": original_text,
-                            "author_name": author_name.strip(),
-                        },
-                        ensure_ascii=False,
-                    ),
-                },
-            ],
-            "thinking": {"effort": "none"},
-            "responseFormat": {
-                "type": "json",
-                "schema": output_schema(
-                    (
-                        automatic_ending(original_text)
-                        if summary_style == "auto"
-                        else STYLE_INSTRUCTIONS[summary_style]
-                    )
-                    + length_guide
-                ),
-            },
-            "maxCompletionTokens": 2048,
-            "temperature": 0.2,
-            "topP": 0.8,
-            "repetitionPenalty": 1.05,
-            "seed": 42,
-        }
         try:
-            with httpx.Client(
-                timeout=httpx.Timeout(60, connect=10, write=10, pool=5),
-                follow_redirects=False,
-                trust_env=False,
-                transport=self.transport,
+            # The job queue owns retries; the fixed base URL ignores ANTHROPIC_BASE_URL.
+            with anthropic.Anthropic(
+                api_key=self.key.get_secret_value(),
+                base_url=BASE_URL,
+                max_retries=0,
+                timeout=anthropic.Timeout(90, connect=10),
+                http_client=anthropic.DefaultHttpxClient(
+                    transport=self.transport,
+                    trust_env=False,
+                    follow_redirects=False,
+                ),
             ) as client:
-                started = time.monotonic()
-                with client.stream(
-                    "POST",
-                    ENDPOINT,
-                    headers={
-                        "Authorization": f"Bearer {self.key.get_secret_value()}",
-                        "X-NCP-CLOVASTUDIO-REQUEST-ID": str(uuid.uuid4()),
-                        "Accept": "application/json",
+                response = client.beta.messages.create(
+                    model=MODEL,
+                    max_tokens=MAX_OUTPUT_TOKENS,
+                    betas=[FALLBACK_BETA],
+                    fallbacks="default",
+                    output_config={
+                        "effort": "medium",
+                        "format": {
+                            "type": "json_schema",
+                            # The length guide stays in the system text so the schema set is small
+                            # and its compiled form is reused across requests.
+                            "schema": output_schema(
+                                ending or STYLE_INSTRUCTIONS[summary_style]
+                            ),
+                        },
                     },
-                    json=payload,
-                ) as response:
-                    if response.status_code != 200:
-                        code = {
-                            401: "AUTH_FAILED",
-                            403: "ACCESS_DENIED",
-                            429: "RATE_LIMITED",
-                        }.get(
-                            response.status_code,
-                            "PROVIDER_UNAVAILABLE"
-                            if response.status_code >= 500
-                            else "REQUEST_REJECTED",
-                        )
-                        raise ProviderError(code)
-                    content = bytearray()
-                    for chunk in response.iter_bytes():
-                        content.extend(chunk)
-                        if (
-                            len(content) > MAX_RESPONSE_BYTES
-                            or time.monotonic() - started > 90
-                        ):
-                            raise ProviderError("RESPONSE_LIMIT")
-                    data = json.loads(content)
-            if data.get("status", {}).get("code") != "20000":
+                    system=[
+                        {
+                            "type": "text",
+                            "text": PROMPT_PATH.read_text(encoding="utf-8"),
+                            "cache_control": {"type": "ephemeral"},
+                        },
+                        {
+                            "type": "text",
+                            "text": "[이번 요약의 문체]\n"
+                            + STYLE_INSTRUCTIONS[summary_style]
+                            + ("\n[문장 종결어미 기준]\n" + ending if ending else "")
+                            + length_guide,
+                        },
+                    ],
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": json.dumps(
+                                {
+                                    "question": question,
+                                    "original_text": original_text,
+                                    "author_name": author_name.strip(),
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                )
+            if response.stop_reason == "refusal":
                 raise ProviderError("REQUEST_REJECTED")
-            result = data["result"]
-            if result.get("finishReason") != "stop":
+            if response.stop_reason != "end_turn":
                 raise ProviderError("INCOMPLETE_OUTPUT")
-            output = json.loads(result["message"]["content"])
+            output = json.loads(
+                next(block.text for block in response.content if block.type == "text")
+            )
             if not isinstance(output, dict) or set(output) != {
                 "status",
                 "title",
@@ -232,14 +210,32 @@ class HCXProvider:
             ):
                 raise ProviderError("INVALID_PROVIDER_OUTPUT")
             return value
-        except httpx.TimeoutException:
+        except anthropic.AuthenticationError:
+            raise ProviderError("AUTH_FAILED") from None
+        except anthropic.PermissionDeniedError:
+            raise ProviderError("ACCESS_DENIED") from None
+        except anthropic.RateLimitError:
+            raise ProviderError("RATE_LIMITED") from None
+        except anthropic.APITimeoutError:
             raise ProviderError("PROVIDER_TIMEOUT") from None
-        except httpx.HTTPError:
+        except anthropic.APIConnectionError:
             raise ProviderError("PROVIDER_UNAVAILABLE") from None
-        except ValueError, KeyError, TypeError, AttributeError, ValidationError:
+        except anthropic.APIStatusError as exc:
+            raise ProviderError(
+                "PROVIDER_UNAVAILABLE" if exc.status_code >= 500 else "REQUEST_REJECTED"
+            ) from None
+        except (
+            anthropic.APIError,
+            StopIteration,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            ValidationError,
+        ):
             raise ProviderError("INVALID_PROVIDER_OUTPUT") from None
 
 
-def configured_provider() -> HCXProvider | None:
+def configured_provider() -> ClaudeProvider | None:
     config = credential()
-    return HCXProvider(config.api_key) if config else None
+    return ClaudeProvider(config.api_key) if config else None

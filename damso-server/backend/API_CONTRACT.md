@@ -71,13 +71,13 @@
 
 ## AI 상태
 
-`GET /answers/{id}/processing`은 `providers`와 `jobs`를 반환합니다. STT(CLOVA Speech)와 LLM(HCX-007)은 각각 키가 있으면 `configured`, 없으면 `not_configured`입니다. 설정 여부는 실제 인증 성공을 뜻하지 않습니다. 키가 없는 작업은 `waiting_provider`, 준비된 작업은 `queued`로 저장합니다. `waiting_provider`를 무한 폴링하지 않습니다.
+`GET /answers/{id}/processing`은 `providers`와 `jobs`를 반환합니다. STT(로컬 Whisper)는 모델 파일이 내려받아져 있으면, LLM(Claude)은 키가 있으면 `configured`이고 아니면 `not_configured`입니다. 설정 여부는 실제 인증 성공을 뜻하지 않습니다. 키가 없는 작업은 `waiting_provider`, 준비된 작업은 `queued`로 저장합니다. `waiting_provider`를 무한 폴링하지 않습니다.
 
 `POST /answers/{id}/processing`은 현재 revision의 작업을 중복 없이 확보합니다. `POST /answers/{id}/processing/{job_id}/retry`는 실패 작업을 다시 대기시킵니다. `running`, `succeeded`, `failed`, `superseded`도 화면에서 처리하세요. `AUTH_FAILED`, `ACCESS_DENIED`, `RATE_LIMITED`, `PROVIDER_TIMEOUT`, `INVALID_PROVIDER_OUTPUT` 등 제한된 오류 코드만 반환합니다.
 
 음성 답변은 STT 완료 후 작성자 전용 `transcript`에 저장하고 LLM 작업을 생성합니다. 빈 전사는 `NO_SPEECH`, 길이 초과는 `AUDIO_TOO_LONG`, 잘못된 음성은 `INVALID_AUDIO`로 실패하며 원본은 보존합니다. 음성 변환·외부 호출 실패 시 오류 코드를 표시하고 재시도 API를 사용하세요.
 
-HCX-007이 생성한 요약·단일 꼬리질문은 작성자 답변의 `summary_draft`, `follow_up_question`에 저장합니다. 질문이 적절하지 않으면 null입니다. 원문은 보존하며, 작성자가 확인·제출한 요약만 서재에 공개합니다. 이후 AI 처리가 완료되어도 이미 제출한 본문을 덮어쓰지 않습니다.
+Claude가 생성한 요약·단일 꼬리질문은 작성자 답변의 `summary_draft`, `follow_up_question`에 저장합니다. 질문이 적절하지 않으면 null입니다. 원문은 보존하며, 작성자가 확인·제출한 요약만 서재에 공개합니다. 이후 AI 처리가 완료되어도 이미 제출한 본문을 덮어쓰지 않습니다.
 
 키 등록·개발용 실호출 화면은 `http://127.0.0.1:8000/dev/llm`입니다. 모바일 설정 페이지에 키를 넣지 않습니다. 이 화면은 로컬 실행에서만 활성화되며 Swagger·앱 API와 분리되어 있습니다.
 
@@ -167,3 +167,17 @@ LLM v1.11은 본문과 별도로 `title` 하나를 생성합니다. 8~20자를 �
 - `GET /answers/{id}/input-history`: 본인 답변의 이전 입력 최근 20개, revision 내림차순. 다른 사용자 404.
 - `POST /answers/{id}/input-history/{revision}/restore`: 본인의 미제출 답변만 허용. 현재 가족의 초안에서 새 revision으로 복구·재처리하고 교체 전 입력도 보존합니다. 기존 `/replace-input` 검사를 재사용합니다.
 - profile.reminder_time은 이 기기의 현지 시간으로 일일 로컬 알림에 사용합니다. 질문의 서비스 날짜는 계속 Asia/Seoul입니다. notifications_enabled는 새 소식 수신 및 기기 일일 예약 설정이며 서버가 원격 푸시를 보내는 의미는 아닙니다.
+
+## 2026-11-30 내 목소리와 합성 음성
+
+| API | 내용 |
+| --- | --- |
+| `GET /voice` | `{registered, consented_at, duration_seconds, engine, sample_seconds:{min,max}}` |
+| `POST /voice` | multipart `file` + `consent=true`. 본인 목소리 5~30초. 다시 등록하면 이전 합성 음성 삭제. 성공 201 |
+| `DELETE /voice` | 동의 철회. 샘플·합성 음성 삭제, 내 이야기의 `share_voice` 해제 |
+| `POST /library/{id}/speech` | 작성자만. 공개한 이야기의 합성을 요청. 202와 상태 반환 |
+| `GET /library/{id}/speech` | `{status, synthetic:true, duration_seconds, content_url}`. status는 `none·queued·running·ready·failed·stale`. 작성자에게만 `share_voice`, `error_code` 추가. 가족은 `share_voice`가 켜진 경우만 조회 가능(아니면 404) |
+| `GET /library/{id}/speech/content` | Bearer 인증 후 WAV. 응답 헤더 `X-Damso-Synthetic-Voice: true` |
+| `DELETE /library/{id}/speech` | 작성자만. 합성 음성 삭제와 공유 해제 |
+
+`PATCH /answers/{id}/sharing`에 `{"share_voice":true}`를 보낼 수 있습니다. 합성 음성이 없으면 422입니다. 이야기 조회 응답에는 `voice_shared`(가족 공유 여부 힌트)가, 작성자에게는 `share_voice`가 추가됩니다. 이야기 글이 바뀌면 기존 합성은 `stale`이 되어 재생되지 않습니다.

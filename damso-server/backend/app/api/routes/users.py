@@ -29,6 +29,7 @@ from app.models import (
 )
 from app.rate_limit import client_key, enforce_limit
 from app.utils import generate_new_account_email, send_email
+from app.voice import delete_user_voice
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -164,8 +165,11 @@ def delete_user_me(session: SessionDep, current_user: CurrentUser) -> Any:
     photos = session.exec(
         select(StoryPhoto.id).where(StoryPhoto.owner_id == current_user.id)
     ).all()
+    voice_files = delete_user_voice(session, current_user.id)
     session.delete(current_user)
     session.commit()
+    for path in voice_files:
+        path.unlink(missing_ok=True)
     for photo_id in photos:
         (settings.STORAGE_ROOT / f"{photo_id}.jpg").unlink(missing_ok=True)
     for asset_id in assets:

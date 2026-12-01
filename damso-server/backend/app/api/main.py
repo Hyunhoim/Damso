@@ -12,6 +12,7 @@ from app.api.routes import (
     social,
     users,
     utils,
+    voice,
 )
 
 api_router = APIRouter()
@@ -27,5 +28,6 @@ for domain_router in (
     library.router,
     profile.router,
     photos.router,
+    voice.router,
 ):
     api_router.include_router(domain_router)
