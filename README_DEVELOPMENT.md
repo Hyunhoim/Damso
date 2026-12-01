@@ -26,8 +26,6 @@
 - [모바일·3D 실행](damso-mobile/README.md): 각 프론트 폴더에서 `npm ci` 후 `scripts/start-damso-preview.ps1`. 앱 `http://localhost:8081`, 3D `http://localhost:5174`.
 - [백엔드·DB 실행](damso-server/backend/RUNBOOK.md): Python 3.14·uv 설치 후 `scripts/run-local.py`. API `http://127.0.0.1:8000`, PostgreSQL `127.0.0.1:5433`.
 - [API 명세](damso-server/backend/API_CONTRACT.md): 최신 질문 한도와 사진·원문·원음 공유 정책 포함.
-- [STT·LLM 검증 기록](damso-server/backend/STT_LLM_TEST_REPORT.md): 문서별 검증일·프롬프트 버전과 실제/합성 입력 범위 확인.
-- [최신 구현 현황 보고서](output/담소_프로젝트_구현현황_보고서_1021개정.docx).
 
 AI 키는 로컬 개발 설정 화면 `http://127.0.0.1:8000/dev/llm`에서 등록합니다. 실제 모델 테스트는 API 사용량이 발생합니다. 키·환경변수·DB·업로드 파일·빌드 결과는 Git에 포함하지 않습니다.
 
@@ -52,6 +50,6 @@ TTS·음성 복제는 이번 점검에서 제외했습니다. Android/iOS 설치
 | 화면 없음 | 모든 기기에서 로그아웃(API만 있음). 비밀번호 찾기 화면은 있으나 메일 발송(SMTP) 설정이 필요 |
 | 기능 없음 | 댓글 등 사건별 원격 푸시(기기 로컬 일일 알림은 구현), 3D 액자에 실제 가족 사진 표시, HEIC 사진 |
 | 미검증 | Android/iOS 실기기 전체(녹음·재생·사진 선택·로그인 유지), 앱에서 직접 녹음한 목소리 등록, 실제 사람 목소리의 전사·합성 품질, 웹에서 음성 답변 녹음·사진 등록 버튼 |
-| 배포 | 앱 빌드 설정(EAS) 없음, Docker 구성에 Whisper·OmniVoice 모델과 Claude 키 설정 미반영, HTTPS·백업 절차 미검증 |
+| 배포 | 앱 빌드 설정(EAS) 없음, Docker에서 OmniVoice는 별도 설치 필요, Claude 키 볼륨 등록 필요, HTTPS·백업 절차 미검증 |
 | 구조 | 워커가 하나라 목소리 합성 중에는 다른 답변의 전사·요약이 기다림(합성 전용 워커 분리 필요) |
 | 보안 | Expo 의존성의 기존 보안 경고 점검, 같은 Wi-Fi 휴대폰 접속용 실행 모드 없음 |

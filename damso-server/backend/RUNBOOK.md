@@ -42,7 +42,7 @@ FastAPI + PostgreSQL 기반 앱 서버입니다. 공식 Full Stack FastAPI Templ
 | 알림 | 가족 연결·질문·기록·댓글·공감의 앱 내부 알림, 읽음 처리 |
 | STT·LLM | Whisper(로컬) 전사, Claude 호출·워커, 키 입력·테스트 화면, DB 작업 큐·재시도, 원문·전사·요약 초안 분리 |
 
-**로컬 Whisper 전사와 Claude(claude-opus-5-5) 호출을 구현했습니다.** STT는 2026-11-30에 CLOVA Speech에서 faster-whisper로 교체했고, 같은 날 합성 한국어 음성 1건으로 업로드 → Whisper → Claude 초안까지 실제 서버에서 확인했습니다. LLM은 2026-11-30에 HCX-007에서 Claude로 교체했고, 아래 실호출 기록은 교체 전 HCX 기준입니다. 제공자별 키가 없으면 해당 작업을 `waiting_provider`로 보관합니다. 등록한 Speech 키로 합성 음성 1건의 실제 STT→HCX 호출을 확인했습니다. 키 등록 후 테스트·대기 작업에서 실제 API 사용량이 발생합니다. 휴대폰 푸시·예약 알림 발송은 준비 중입니다. 음성 클로닝 TTS는 아래 ‘목소리 합성’ 절을 참고하세요. Expo 앱의 가입·가족 코드·프로필·질문·서재·댓글·공감·앱 내부 알림 화면은 API에 연결했습니다. 자세한 연결 범위는 `../../damso-mobile/README.md`에 정리했습니다.
+**로컬 Whisper 전사와 Claude 요약을 사용합니다.** Whisper 모델이나 Claude 키가 준비되지 않으면 해당 작업은 `waiting_provider`에서 기다립니다. 키 등록 후 대기 작업이나 실호출 테스트에서 API 사용량이 발생합니다. 음성 클로닝은 아래 ‘목소리 합성’ 절을 참고하세요.
 
 ## macOS·Linux 실행
 
@@ -119,11 +119,11 @@ STT는 `app/speech.py`의 faster-whisper 어댑터를 사용합니다. 비공개
 
 LLM은 `app/llm.py`의 Claude 제공자(공식 `anthropic` SDK, 구조화 출력)를 사용합니다. 안전 분류기가 요청을 거절하면 서버 측 대체 모델로 한 번 더 처리합니다. `python -m app.worker`는 반복 실행, `--once`는 최대 한 작업만 처리합니다. 음성→STT→LLM은 두 번의 작업 처리이므로 단일 `--once`로 전체 흐름이 끝나지 않습니다. 키가 없으면 외부 호출 없이 기다립니다. API를 직접 `uvicorn`으로 실행했다면 워커도 별도 실행해야 합니다. 로컬 실행 스크립트와 Docker 구성은 워커를 함께 준비합니다.
 
-공통 프롬프트는 `app/prompts/damso_v1.txt`, 버전은 `damso-v1.11`입니다. 작성자 관점의 1인칭 요약과 전사문 말투 유지(auto, 기본)와 선택적 고정 문체(diary), 원문 사실·부정·불확실성 보존, 무리한 감정 창작 금지, 단일 존댓말 꼬리질문, 대화 중단 존중을 지시합니다. 입력은 system 지시와 분리된 user JSON으로 전달합니다. [HCX-007 공식 Structured Outputs](https://api.ncloud-docs.com/docs/en/clovastudio-chatcompletionsv3-so)의 JSON 출력·`thinking.effort:none`을 사용합니다.
+공통 프롬프트는 `app/prompts/damso_v1.txt`, 버전은 `damso-v1.11`입니다. 작성자 관점의 1인칭 요약과 전사문 말투 유지(auto, 기본)와 선택적 고정 문체(diary), 원문 사실·부정·불확실성 보존, 무리한 감정 창작 금지, 단일 존댓말 꼬리질문, 대화 중단 존중을 지시합니다. 입력은 system 지시와 분리된 user JSON으로 전달합니다. Claude의 구조화 출력을 사용합니다.
 
 음성 → STT 작업 → 전사 성공 → LLM 작업 순서입니다. 글이 명시되면 그 글을 입력으로 사용합니다. LLM은 `status`, `title`, `summary`, `follow_up_question`을 반환하고, 질문이 없으면 빈 문자열을 서버에서 null로 바꿉니다. 필드·타입·길이를 검사하며 잘못된 결과는 원문을 보존한 채 실패로 기록합니다. 실패 작업은 최대 3회 시도합니다. 원문 수정 시 revision을 올리고 이전 작업 결과를 폐기합니다. HTTP 호출 중 DB 잠금을 유지하지 않고, 중단된 running 작업은 3분 뒤 다시 확보할 수 있습니다.
 
-호출 주소는 고정되어 있으며 리다이렉트·환경 프록시를 사용하지 않습니다. 시간·응답 크기 제한과 정해진 오류 코드만 사용하며 키·원문을 포함할 수 있는 외부 오류 메시지는 반환하지 않습니다. 이 제한과 프롬프트만으로 모든 인젝션·내용 누락이 해결되는 것은 아닙니다. [최근 전사문 실호출 결과](STT_LLM_TEST_REPORT.md)와 [이전 실호출 결과](LLM_TEST_REPORT.md)를 참고하세요.
+호출 주소는 고정되어 있으며 리다이렉트·환경 프록시를 사용하지 않습니다. 시간·응답 크기 제한과 정해진 오류 코드만 사용하며 키·원문을 포함할 수 있는 외부 오류 메시지는 반환하지 않습니다. 이 제한과 프롬프트만으로 모든 인젝션·내용 누락이 해결되는 것은 아닙니다.
 
 ## 키 등록과 순차 테스트
 
@@ -135,10 +135,10 @@ Anthropic API 키 등록 후에는 예시 7건을 순서대로 호출합니다. 
 ```powershell
 .venv/Scripts/python.exe -X utf8 scripts/test-claude-live.py
 .venv/Scripts/python.exe -X utf8 scripts/test-claude-storage.py
-.venv/Scripts/python.exe -X utf8 scripts/test-transcripts-live.py
+.venv/Scripts/python.exe -X utf8 scripts/evaluate-ai.py
 ```
 
-첫 명령은 합성 예시 7건을 실호출합니다. 두 번째는 **damso_test만 초기화**하고 합성 계정으로 실제 워커 → 요약 초안 → 제출 → 자녀 서재 공개를 한 번 실호출합니다. 세 번째 명령은 합성 전사문 8개 중 무작위 3개를 HCX에 보내며 STT는 호출하지 않습니다. 세 명령 모두 실제 API 사용량이 발생하며 `data/llm-tests/`에 키 없는 보고서를 저장합니다. 일반 회귀 테스트는 모의 응답만 사용합니다.
+첫 명령은 합성 예시 7건을 실호출합니다. 두 번째는 **damso_test만 초기화**하고 합성 계정으로 실제 워커 → 요약 초안 → 제출 → 자녀 서재 공개를 한 번 실호출합니다. 세 번째 명령은 합성 전사문으로 Claude의 요약과 꼬리질문을 평가합니다. 세 명령 모두 실제 API 사용량이 발생하며 `data/llm-tests/`에 키 없는 보고서를 저장합니다. 일반 회귀 테스트는 모의 응답만 사용합니다.
 
 ## Docker와 외부 배포
 
@@ -147,7 +147,9 @@ cd damso-server
 docker compose --env-file backend/.env.local -f compose.backend.yml up --build -d
 ```
 
-DB 준비 → 마이그레이션·시드 → API·워커 순서로 실행하며 DB·음성·AI 키 설정을 각각 영속 볼륨에 저장합니다. 설정 UI는 Docker 기본 구성에서 꺼져 있습니다. 로컬에서 등록한 키 파일이 Docker 볼륨으로 자동 복사되지는 않습니다. **현재 PC에는 Docker가 없어 이미지 빌드·Compose 실행은 검증하지 않았습니다.** 네이티브 DB와 같은 5433 포트를 사용하므로 동시에 실행하지 마세요. 데이터 저장소도 서로 별개입니다.
+Compose는 DB 마이그레이션·시드와 Whisper 모델 준비가 끝나면 API·워커를 시작합니다. 첫 실행 시 `prepare-whisper`가 Hugging Face에서 모델을 받아 `damso-whisper-data` 볼륨에 저장합니다. API와 워커는 볼륨을 읽기 전용으로 공유하고 재시작 시 재사용합니다. 다운로드 실패 시 `docker compose --env-file backend/.env.local -f compose.backend.yml logs prepare-whisper`에서 확인할 수 있습니다.
+
+Claude를 쓰려면 공유 integrations 볼륨에 `anthropic.json`을 등록하세요. 로컬 키 파일은 자동 복사되지 않으며 OmniVoice는 기본 이미지에 포함되지 않습니다. 네이티브 DB와 Docker DB는 별도 저장소를 쓰며 둘 다 기본 호스트 포트가 5433입니다.
 
 외부 배포에는 HTTPS 프록시, 실제 프론트 주소, 별도 저장 볼륨과 앱 전용 DB 계정을 설정하세요. 로컬 postgres 슈퍼유저는 개발용입니다. 전달 헤더를 신뢰할 프록시 IP도 제한해야 IP별 요청 제한이 올바르게 동작합니다. 현재 로컬 실행은 proxy headers를 비활성화합니다.
 
@@ -172,7 +174,7 @@ cd damso-server/backend
 
 자녀는 `PATCH /api/v1/families/me/settings`에 `{"parent_label":"어머니"}`를 보내 현재 연결에서 사용할 부모님 호칭을 저장합니다. 기본값은 성별을 가정하지 않는 `부모님`이며, `엄마`, `아빠`, `어머니`, `아버지` 중 선택할 수 있습니다. 설정은 자녀 본인에게만 적용되고 연결 해제 후 새 가족에 계승되지 않습니다. 서재 응답의 `author_story_label`을 표시하면 `어머니의 이야기`, `나의 이야기`, `민수의 이야기`처럼 읽는 사람에 맞게 나타납니다. 본문 문자열을 치환하지 않으며 기존 저장 본문을 다시 생성하지 않습니다.
 
-로그인 전 미리보기의 호칭은 기기 내 설정이고, 로그인 후 호칭은 자녀의 연결별 서버 설정에 저장합니다. v1.4의 최근 HCX 실호출 3건과 내용 검토는 [STT_LLM_TEST_REPORT.md](STT_LLM_TEST_REPORT.md)에 기록했습니다.
+로그인 전 미리보기의 호칭은 기기 내 설정이고, 로그인 후 호칭은 자녀의 연결별 서버 설정에 저장합니다.
 
 ## 첫 설정과 자동 말투 정리 (2026-10-20)
 
