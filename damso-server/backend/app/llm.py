@@ -12,13 +12,13 @@ from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
 from app.core.config import settings
 from app.domain_schemas import ModelResult
-from app.summary_styles import STYLE_INSTRUCTIONS, SummaryStyle
+from app.summary_styles import STYLE_INSTRUCTIONS, SummaryStyle, automatic_ending
 
 MODEL = "claude-opus-5-5"
 BASE_URL = "https://api.anthropic.com"
 # A safety decline is re-run server-side on Anthropic's recommended fallback model.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-PROMPT_VERSION = "damso-v1.8"
+PROMPT_VERSION = "damso-v1.11"
 PROMPT_PATH = Path(__file__).parent / "prompts" / "damso_v1.txt"
 MAX_OUTPUT_TOKENS = 16000
 
@@ -67,7 +67,7 @@ def provider_status() -> dict[str, str]:
     }
 
 
-def output_schema() -> dict[str, Any]:
+def output_schema(ending: str = "") -> dict[str, Any]:
     # Structured outputs need closed objects. Empty string represents no question.
     return {
         "type": "object",
@@ -83,11 +83,12 @@ def output_schema() -> dict[str, Any]:
             },
             "summary": {
                 "type": "string",
-                "description": "작성자 관점의 1인칭 요약. 서버가 지정한 문체를 따르며 이름·호칭 머리말은 생략",
+                "description": "작성자 관점의 1인칭 요약. 이름·호칭 머리말은 생략. 원문의 부정 사실과 기억나지 않는다는 불확실성을 짧게라도 반드시 남긴다. "
+                + ending,
             },
             "follow_up_question": {
                 "type": "string",
-                "description": "단일 존댓말 질문. 필요하지 않으면 빈 문자열",
+                "description": "원문에 명시된 경험 한 가지에 대한 단일 존댓말 질문. 이미 답한 반응을 다시 묻거나 약속·다음 만남 등 원문에 없는 계획을 전제하지 않는다. 답변 중단 요청이 있거나 적절한 질문이 없으면 빈 문자열",
             },
         },
         "required": ["status", "title", "summary", "follow_up_question"],
@@ -118,6 +119,15 @@ class ClaudeProvider:
             or len(author_name) > 255
         ):
             raise ProviderError("INVALID_INPUT")
+        ending = automatic_ending(original_text) if summary_style == "auto" else ""
+        length_guide = (
+            f"\n[이번 입력의 요약 분량]\n실제 입력은 {len(original_text)}자다. "
+            f"요약은 약 {min(500, len(original_text) // 2)}~{min(800, len(original_text) * 3 // 4)}자, "
+            "3~5문장 내외의 한 문단으로 압축한다. 원문 전체를 그대로 복사하지 않는다. "
+            "반복·군더더기를 먼저 줄이고 부정·불확실성과 핵심 사실은 남긴다."
+            if len(original_text) > 180
+            else ""
+        )
         try:
             # The job queue owns retries; the fixed base URL ignores ANTHROPIC_BASE_URL.
             with anthropic.Anthropic(
@@ -138,7 +148,14 @@ class ClaudeProvider:
                     fallbacks="default",
                     output_config={
                         "effort": "medium",
-                        "format": {"type": "json_schema", "schema": output_schema()},
+                        "format": {
+                            "type": "json_schema",
+                            # The length guide stays in the system text so the schema set is small
+                            # and its compiled form is reused across requests.
+                            "schema": output_schema(
+                                ending or STYLE_INSTRUCTIONS[summary_style]
+                            ),
+                        },
                     },
                     system=[
                         {
@@ -149,7 +166,9 @@ class ClaudeProvider:
                         {
                             "type": "text",
                             "text": "[이번 요약의 문체]\n"
-                            + STYLE_INSTRUCTIONS[summary_style],
+                            + STYLE_INSTRUCTIONS[summary_style]
+                            + ("\n[문장 종결어미 기준]\n" + ending if ending else "")
+                            + length_guide,
                         },
                     ],
                     messages=[

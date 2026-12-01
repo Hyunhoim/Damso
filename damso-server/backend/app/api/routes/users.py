@@ -91,6 +91,12 @@ def update_user_me(
     Update own user.
     """
 
+    if (
+        "email" in user_in.model_fields_set
+        and user_in.email is None
+        and current_user.password_enabled
+    ):
+        raise HTTPException(422, "Keep an email for password login")
     if user_in.email:
         existing_user = crud.get_user_by_email(session=session, email=user_in.email)
         if existing_user and existing_user.id != current_user.id:
@@ -114,6 +120,8 @@ def update_password_me(
     """
     Update own password.
     """
+    if not current_user.password_enabled:
+        raise HTTPException(409, "Use your connected social account")
     verified, _ = verify_password(body.current_password, current_user.hashed_password)
     if not verified:
         raise HTTPException(status_code=400, detail="Incorrect password")

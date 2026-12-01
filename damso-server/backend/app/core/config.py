@@ -28,6 +28,18 @@ class Settings(BaseSettings):
     MAX_AUDIO_SECONDS: int = 600
     INVITE_TTL_MINUTES: int = 30
     ENABLE_LLM_SETUP_UI: bool = False
+    OAUTH_PUBLIC_BASE_URL: str = "http://127.0.0.1:8000"
+    OAUTH_REDIRECT_URIS: list[str] = [
+        "http://localhost:8081/auth/callback",
+        "http://127.0.0.1:8081/auth/callback",
+        "damso://auth/callback",
+    ]
+    KAKAO_CLIENT_ID: str = ""
+    KAKAO_CLIENT_SECRET: str = ""
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    NAVER_CLIENT_ID: str = ""
+    NAVER_CLIENT_SECRET: str = ""
     ANTHROPIC_CONFIG_FILE: Path = (
         Path(__file__).resolve().parents[2] / "data" / "integrations" / "anthropic.json"
     )

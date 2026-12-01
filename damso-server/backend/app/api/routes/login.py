@@ -5,6 +5,7 @@ import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlmodel import select
 
 from app import crud
 from app.api.deps import CurrentUser, SessionDep, TokenDep, get_current_active_superuser
@@ -12,7 +13,7 @@ from app.auth_sessions import issue_tokens, refresh_tokens, revoke_all
 from app.core.config import settings
 from app.domain_models import AuthSession
 from app.domain_schemas import RefreshInput
-from app.models import Message, NewPassword, Token, UserPublic, UserUpdate
+from app.models import Message, NewPassword, Token, User, UserPublic, UserUpdate
 from app.rate_limit import client_key, enforce_limit
 from app.utils import (
     generate_password_reset_token,
@@ -90,7 +91,7 @@ def recover_password(email: str, request: Request, session: SessionDep) -> Messa
 
     # Always return the same response to prevent email enumeration attacks
     # Only send email if user actually exists
-    if user:
+    if user and user.password_enabled and user.email:
         password_reset_token = generate_password_reset_token(
             email=email, version=user.token_version
         )
@@ -117,10 +118,16 @@ def reset_password(request: Request, session: SessionDep, body: NewPassword) -> 
     if not email:
         raise HTTPException(status_code=400, detail="Invalid token")
     user = crud.get_user_by_email(session=session, email=email)
-    if not user:
+    if not user or not user.password_enabled:
         # Don't reveal that the user doesn't exist - use same error as invalid token
         raise HTTPException(status_code=400, detail="Invalid token")
-    elif not user.is_active:
+    user = session.exec(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one()
+    if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     payload = jwt.decode(body.token, settings.SECRET_KEY, algorithms=["HS256"])
     if payload.get("v", 0) != user.token_version:
@@ -145,7 +152,7 @@ def recover_password_html_content(email: str, session: SessionDep) -> Any:
     """
     user = crud.get_user_by_email(session=session, email=email)
 
-    if not user:
+    if not user or not user.password_enabled or not user.email:
         raise HTTPException(
             status_code=404,
             detail="The user with this username does not exist in the system.",

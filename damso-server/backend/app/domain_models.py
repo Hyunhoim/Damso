@@ -32,6 +32,39 @@ class AuthSession(SQLModel, table=True):
     created_at: datetime = timestamp()
 
 
+class SocialIdentity(SQLModel, table=True):
+    __table_args__ = (
+        UniqueConstraint("provider", "subject", name="uq_social_provider_subject"),
+        UniqueConstraint("user_id", "provider", name="uq_social_user_provider"),
+    )
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", ondelete="CASCADE", index=True)
+    provider: str = Field(max_length=16)
+    subject: str = Field(max_length=255)
+    created_at: datetime = timestamp()
+
+
+class SocialAttempt(SQLModel, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    provider: str = Field(max_length=16)
+    state_hash: str = Field(unique=True, max_length=64)
+    challenge: str = Field(max_length=43)
+    redirect_uri: str = Field(max_length=500)
+    link_user_id: uuid.UUID | None = Field(
+        default=None, foreign_key="user.id", ondelete="CASCADE"
+    )
+    token_version: int | None = None
+    callback_used: bool = False
+    ticket_hash: str | None = Field(default=None, unique=True, max_length=64)
+    subject: str | None = Field(default=None, max_length=255)
+    name: str = Field(default="", max_length=255)
+    email: str | None = Field(default=None, max_length=255)
+    consumed: bool = False
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False, index=True)
+    )
+
+
 class Family(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     created_at: datetime = timestamp()

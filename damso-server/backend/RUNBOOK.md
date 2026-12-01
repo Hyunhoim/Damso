@@ -1,5 +1,31 @@
 # 담소 백엔드 실행·운영 안내
 
+## 간편로그인 콘솔 등록과 실행 (2026-11-30)
+
+참고한 실제 서비스와 적용 판단:
+
+- [오늘의집 고객센터](https://ohou.se/contact_us)는 소셜 가입 계정·이메일 충돌에 대한 별도 안내를 제공합니다. 담소는 이메일만으로 자동 병합하지 않고 기존 로그인 후 연결하는 경로를 택했습니다.
+- [숨고 공식 개인정보 안내](https://frontend-next.soomgo.com/terms/privacy/2026-10-22)는 카카오·네이버 가입의 SNS 계정 정보를 별도로 다룹니다. 담소도 제공자 식별정보와 자체 사용자·가족 기록을 분리했습니다. 이는 공개 안내를 참고한 설계 판단이며 해당 앱의 내부 서버 구현을 확인한 것은 아닙니다.
+- 프로토콜은 [카카오 REST API](https://developers.kakao.com/docs/latest/ko/kakaologin/rest-api), [네이버 로그인 API](https://developers.naver.com/docs/login/api/api.md), [Google 서버 OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [Expo WebBrowser](https://docs.expo.dev/versions/v58.0.0/sdk/webbrowser/)를 기준으로 구현했습니다.
+
+이메일 가입과 함께 카카오·Google·네이버 로그인, 최초 이름·부모/자녀 역할 확인, 계정 연결·해제를 구현했습니다. 개발자 콘솔 등록 전에는 소셜 시작 요청에 503과 준비 중 안내를 반환합니다. 실제 인증으로 가장하는 임시 키나 운영용 모의 로그인 API는 없습니다.
+
+`backend/.env.local`에 `.env.example`의 OAUTH_* 및 각 CLIENT_ID/CLIENT_SECRET을 설정한 뒤 API를 다시 실행합니다. 실제 키를 Git·Expo 공개 환경변수에 넣지 마세요. DB는 `alembic upgrade head`가 필요합니다. 이번 `e2e203000002`는 이메일을 선택 항목으로 넓히고 기존 사용자 password_enabled를 true로 유지하며 인증 테이블을 추가합니다. `kdh`의 음성 기능 마이그레이션과 향후 통합할 때는 두 head의 병합 revision이 필요합니다. 기존 음성 기능을 덮어쓰는 변경은 포함하지 않습니다.
+
+개발용 제공자 콜백은 다음 주소입니다. 제공자 콘솔에는 `damso://...`가 아니라 아래 **서버 콜백**을 등록합니다.
+
+- 카카오: `http://127.0.0.1:8000/api/v1/login/social/kakao/callback`
+- Google: `http://127.0.0.1:8000/api/v1/login/social/google/callback`
+- 네이버: `http://127.0.0.1:8000/api/v1/login/social/naver/callback`
+
+카카오는 카카오 로그인 활성화·REST API 키와 (활성화했다면) Client Secret을 설정합니다. Google은 웹 애플리케이션 OAuth 클라이언트 ID·Secret과 동의 화면/테스트 사용자를 준비합니다. 네이버는 로그인 API를 선택한 애플리케이션의 Client ID·Secret과 서비스 URL·Callback URL을 등록합니다. 닉네임·이메일은 필요한 최소 범위만 요청하고, 실제 운영자·서비스에 맞는 개인정보 처리방침과 약관 주소를 콘솔에 등록합니다. 공개 운영 시 OAUTH_PUBLIC_BASE_URL과 세 콜백을 실제 HTTPS 주소로 바꿉니다.
+
+앱 복귀 주소는 OAUTH_REDIRECT_URIS의 정확한 허용 목록으로 관리합니다. 기본 웹은 localhost/127.0.0.1:8081의 `/auth/callback`, 네이티브는 `damso://auth/callback`입니다. 웹 호스팅은 이 경로도 index.html로 전달해야 합니다. 휴대폰 시스템 브라우저도 접근 가능한 API 주소가 필요하며 개발 PC의 loopback 주소를 임의로 휴대폰 LAN 주소로 바꾸지 마세요. USB reverse를 쓰거나 접근 가능한 HTTPS 개발 서버로 맞춥니다.
+
+새 Expo 공식 모듈 expo-web-browser·expo-crypto를 추가했고 SDK 58 내 호환 패치를 적용했습니다. Android/iOS 설치 앱은 다시 빌드해야 합니다. Expo Go에서 고정 scheme 인증을 실제 앱과 동일하게 시험하지 않습니다. 실제 제공자 테스트에는 콘솔 키·허용 사용자·일치하는 콜백 설정이 필요합니다.
+
+검증은 `scripts/test-backend.py`의 독립 damso_test DB에서 수행하며 실제 제공자 HTTP는 MockTransport로 대체합니다. 브라우저 E2E도 제공자 인증 페이지와 사용자 정보를 가상 응답으로 대체했습니다. 이 결과가 실제 카카오·Google·네이버 계정 로그인이나 Android/iPhone 인증 복귀를 검증한 것은 아닙니다. 운영 reverse proxy·관측 도구에서도 인증 콜백의 query와 Authorization을 기록하지 않도록 설정해야 합니다.
+
 FastAPI + PostgreSQL 기반 앱 서버입니다. 공식 Full Stack FastAPI Template의 인증·DB·마이그레이션 구조를 바탕으로 담소 기능을 추가했습니다. React 웹 프론트엔드는 가져오지 않았습니다. 원본 정보는 [UPSTREAM.md](UPSTREAM.md), 라이선스는 [LICENSE](LICENSE)를 참고하세요.
 
 ## 구현 범위
@@ -93,9 +119,9 @@ STT는 `app/speech.py`의 faster-whisper 어댑터를 사용합니다. 비공개
 
 LLM은 `app/llm.py`의 Claude 제공자(공식 `anthropic` SDK, 구조화 출력)를 사용합니다. 안전 분류기가 요청을 거절하면 서버 측 대체 모델로 한 번 더 처리합니다. `python -m app.worker`는 반복 실행, `--once`는 최대 한 작업만 처리합니다. 음성→STT→LLM은 두 번의 작업 처리이므로 단일 `--once`로 전체 흐름이 끝나지 않습니다. 키가 없으면 외부 호출 없이 기다립니다. API를 직접 `uvicorn`으로 실행했다면 워커도 별도 실행해야 합니다. 로컬 실행 스크립트와 Docker 구성은 워커를 함께 준비합니다.
 
-공통 프롬프트는 `app/prompts/damso_v1.txt`, 버전은 `damso-v1.6`입니다. 작성자 관점의 1인칭 요약과 전사문 말투 유지(auto, 기본)와 선택적 고정 문체(diary), 원문 사실·부정·불확실성 보존, 무리한 감정 창작 금지, 단일 존댓말 꼬리질문, 대화 중단 존중을 지시합니다. 입력은 system 지시와 분리된 user JSON으로 전달합니다. [HCX-007 공식 Structured Outputs](https://api.ncloud-docs.com/docs/en/clovastudio-chatcompletionsv3-so)의 JSON 출력·`thinking.effort:none`을 사용합니다.
+공통 프롬프트는 `app/prompts/damso_v1.txt`, 버전은 `damso-v1.11`입니다. 작성자 관점의 1인칭 요약과 전사문 말투 유지(auto, 기본)와 선택적 고정 문체(diary), 원문 사실·부정·불확실성 보존, 무리한 감정 창작 금지, 단일 존댓말 꼬리질문, 대화 중단 존중을 지시합니다. 입력은 system 지시와 분리된 user JSON으로 전달합니다. [HCX-007 공식 Structured Outputs](https://api.ncloud-docs.com/docs/en/clovastudio-chatcompletionsv3-so)의 JSON 출력·`thinking.effort:none`을 사용합니다.
 
-음성 → STT 작업 → 전사 성공 → LLM 작업 순서입니다. 글이 명시되면 그 글을 입력으로 사용합니다. LLM은 `summary`, `follow_up_question`만 반환하고, 질문이 없으면 빈 문자열을 서버에서 null로 바꿉니다. 필드·타입·길이를 검사하며 잘못된 결과는 원문을 보존한 채 실패로 기록합니다. 실패 작업은 최대 3회 시도합니다. 원문 수정 시 revision을 올리고 이전 작업 결과를 폐기합니다. HTTP 호출 중 DB 잠금을 유지하지 않고, 중단된 running 작업은 3분 뒤 다시 확보할 수 있습니다.
+음성 → STT 작업 → 전사 성공 → LLM 작업 순서입니다. 글이 명시되면 그 글을 입력으로 사용합니다. LLM은 `status`, `title`, `summary`, `follow_up_question`을 반환하고, 질문이 없으면 빈 문자열을 서버에서 null로 바꿉니다. 필드·타입·길이를 검사하며 잘못된 결과는 원문을 보존한 채 실패로 기록합니다. 실패 작업은 최대 3회 시도합니다. 원문 수정 시 revision을 올리고 이전 작업 결과를 폐기합니다. HTTP 호출 중 DB 잠금을 유지하지 않고, 중단된 running 작업은 3분 뒤 다시 확보할 수 있습니다.
 
 호출 주소는 고정되어 있으며 리다이렉트·환경 프록시를 사용하지 않습니다. 시간·응답 크기 제한과 정해진 오류 코드만 사용하며 키·원문을 포함할 수 있는 외부 오류 메시지는 반환하지 않습니다. 이 제한과 프롬프트만으로 모든 인젝션·내용 누락이 해결되는 것은 아닙니다. [최근 전사문 실호출 결과](STT_LLM_TEST_REPORT.md)와 [이전 실호출 결과](LLM_TEST_REPORT.md)를 참고하세요.
 
@@ -146,7 +172,7 @@ cd damso-server/backend
 
 자녀는 `PATCH /api/v1/families/me/settings`에 `{"parent_label":"어머니"}`를 보내 현재 연결에서 사용할 부모님 호칭을 저장합니다. 기본값은 성별을 가정하지 않는 `부모님`이며, `엄마`, `아빠`, `어머니`, `아버지` 중 선택할 수 있습니다. 설정은 자녀 본인에게만 적용되고 연결 해제 후 새 가족에 계승되지 않습니다. 서재 응답의 `author_story_label`을 표시하면 `어머니의 이야기`, `나의 이야기`, `민수의 이야기`처럼 읽는 사람에 맞게 나타납니다. 본문 문자열을 치환하지 않으며 기존 저장 본문을 다시 생성하지 않습니다.
 
-프론트 미리보기에서는 같은 동작을 기기 내 AsyncStorage로 검증합니다. 계정 로그인·백엔드 API 연결은 별도 작업이며 두 저장소가 자동 동기화되지는 않습니다. v1.4의 최근 HCX 실호출 3건과 내용 검토는 [STT_LLM_TEST_REPORT.md](STT_LLM_TEST_REPORT.md)에 기록했습니다.
+로그인 전 미리보기의 호칭은 기기 내 설정이고, 로그인 후 호칭은 자녀의 연결별 서버 설정에 저장합니다. v1.4의 최근 HCX 실호출 3건과 내용 검토는 [STT_LLM_TEST_REPORT.md](STT_LLM_TEST_REPORT.md)에 기록했습니다.
 
 ## 첫 설정과 자동 말투 정리 (2026-10-20)
 
@@ -154,14 +180,14 @@ cd damso-server/backend
 
 설정에서만 고정 문체(diary)를 선택할 수 있습니다. 서버는 프로필의 `summary_style`을 저장하고 워커가 작업 시작 시 작성자 설정을 읽어 서버가 관리하는 지시를 사용합니다. 신규 계정 기본값은 auto입니다. `c5e202100001` 마이그레이션은 이전 필수 선택을 auto로 전환하며 기존 초안·공개 본문은 수정하지 않습니다. 모바일도 이전 설정의 호칭·역할·완료 여부를 보존하며 auto로 전환합니다.
 
-프론트는 기기 내 저장이고 서버는 계정별 저장이며 아직 API로 동기화하지 않습니다. 모의 API·회귀 검사로 배선을 검증했으며 v1.6의 Speech→HCX 실호출 1건은 연결 검증 기록에 남겼으며 실제 사용자 음성이나 TTS 청취 평가는 하지 않았습니다. 과거 실호출 보고서는 당시 프롬프트의 결과입니다.
+로그인 후 문체는 서버 프로필에 저장하고 프론트에도 동기화합니다. 로그인 전 미리보기 설정만 기기 내 저장을 사용합니다. 모의 API·회귀 검사로 배선을 검증했으며 v1.6의 Speech→HCX 실호출 1건은 연결 검증 기록에 남겼으며 실제 사용자 음성이나 TTS 청취 평가는 하지 않았습니다. 과거 실호출 보고서는 당시 프롬프트의 결과입니다.
 
 현재 문체는 `auto`, `diary`만 지원합니다. `c6e202100001`은 삭제된 conversational/formal 설정을 auto로 전환합니다. 기존 이야기와 diary 선택은 유지합니다.
 
 
 ## 재답변·추가 질문 확인
 
-마이그레이션 c7e202100001 이후 워커를 실행합니다. 모바일 설정의 로그인에서 가족 연결을 마친 계정으로 접속하면 실제 질문·서재·요약을 사용합니다. 로그인 토큰은 메모리에만 유지하므로 새로고침 후 다시 로그인합니다. 계정 생성·가족 연결은 기존 API를 이용하며 이 로그인 화면이 전체 가입 UI를 대신하지는 않습니다.
+마이그레이션 c7e202100001 이후 워커를 실행합니다. 모바일 설정의 로그인에서 가족 연결을 마친 계정으로 접속하면 실제 질문·서재·요약을 사용합니다. access token은 메모리, refresh token은 네이티브 보안 저장소/웹 탭 sessionStorage에 보관해 로그인 복원을 지원합니다. 앱에 가입·코드 발급·상대 확인 화면을 제공합니다.
 
 웹은 http://localhost:8081, API 기본값은 http://127.0.0.1:8000 입니다. 실기기에서는 EXPO_PUBLIC_API_URL에 기기에서 접근 가능한 서버 주소를 지정하고 배포 시 HTTPS를 사용합니다. API 키는 모바일이 아닌 서버의 로컬 개발 설정 화면에만 등록합니다. 녹음 권한은 사용자가 녹음 시작을 눌렀을 때 요청합니다.
 
@@ -183,6 +209,15 @@ cd damso-server/backend
 
 웹에서는 인증 후 임시 Blob URL로 원음을 재생하고 화면을 닫으면 플레이어와 URL을 해제합니다. 네이티브는 Bearer 헤더를 붙여 원래 미디어 경로를 사용합니다. 실제 Android/iOS 청취는 별도 확인이 필요합니다. 브라우저 재생 검증에는 합성한 테스트음을 사용했으며 실제 발화/STT 정확도 평가는 하지 않았습니다.
 
+## 2026-11-23 전체 점검
+
+서버 회귀 검사 93개 및 ruff·mypy·ty를 통과했습니다. 기존 실제 app DB 대신 damso_test만 초기화했습니다. 데이터 모델 변경은 없어 새 마이그레이션은 없습니다. 이전 작업 실패가 재답변의 처리 상태에 섞이지 않도록 현재 revision만 반환합니다.
+
+`GET /answers/{id}/input-history`와 `POST /answers/{id}/input-history/{revision}/restore`로 본인 초안의 직전 입력을 복구합니다. 복구도 기존 replace-input 정책을 적용해 현재 입력을 이력으로 남기고 새 revision·처리 작업을 만듭니다. 가족은 이 이력에 접근할 수 없습니다. 초안 목록은 skip/limit으로 추가 조회합니다.
+
+비밀번호 재설정은 사용자 행 잠금 아래 token_version을 검사해 동시 요청에도 한 번만 성공합니다. 성공하면 모든 기존 세션을 폐기합니다. SMTP 미설정은 503, SMTP 발송 거절도 503이며 메일을 보냈다고 반환하지 않습니다. SMTP_HOST, SMTP_PORT, SMTP_TLS/SMTP_SSL, SMTP_USER, SMTP_PASSWORD, EMAILS_FROM_EMAIL과 FRONTEND_HOST를 실제 발신 서비스에 맞게 설정하세요. 비밀 값은 서버 환경에만 두세요. 로컬 수신기 검증은 외부 메일 도달성을 보증하지 않습니다.
+
+새 `scripts/evaluate-ai.py`는 합성 전사문 15건을 HCX에 순차 호출하고 프롬프트 버전·해시와 결과를 비공개 data/llm-tests에 저장합니다. 실제 API 사용량이 발생합니다. 2026-11-23의 v1.11 검증은 15건 형식 통과, 합성 음성 2건 Speech→HCX 4.97/5.20초였습니다. 실제 고령 사용자 인식률·사투리 정확도나 평균 지연을 뜻하지 않습니다. 불확실성 축약과 꼬리질문의 전제는 작성자 확인이 필요합니다.
 
 ## 목소리 합성 (2026-11-30)
 

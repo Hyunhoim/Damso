@@ -1,3 +1,5 @@
+import logging
+
 import sentry_sdk
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -13,6 +15,23 @@ from app.api.routes.llm_setup import router as llm_setup_router
 from app.core.config import settings
 from app.core.db import engine
 from app.http_limits import RequestSizeLimit
+from app.utils import EmailDeliveryError
+
+
+class SocialCallbackLogFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            client, method, path, version, status = record.args
+            if (
+                isinstance(path, str)
+                and "/login/social/" in path
+                and "/callback" in path
+            ):
+                record.args = (client, method, path.split("?")[0], version, status)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(SocialCallbackLogFilter())
 
 
 def custom_generate_unique_id(route: APIRoute) -> str:
@@ -39,6 +58,11 @@ app.add_middleware(
 app.include_router(api_router, prefix=settings.API_V1_STR)
 app.include_router(llm_setup_router)
 app.add_middleware(RequestSizeLimit, audio_limit=settings.MAX_AUDIO_BYTES)
+
+
+@app.exception_handler(EmailDeliveryError)
+async def email_error(_request: Request, _error: EmailDeliveryError) -> JSONResponse:
+    return JSONResponse({"detail": "Email delivery failed"}, status_code=503)
 
 
 @app.exception_handler(IntegrityError)

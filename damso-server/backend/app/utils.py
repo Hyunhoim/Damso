@@ -16,6 +16,10 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+class EmailDeliveryError(Exception):
+    pass
+
+
 @dataclass
 class EmailData:
     html_content: str
@@ -54,7 +58,8 @@ def send_email(
     if settings.SMTP_PASSWORD:
         smtp_options["password"] = settings.SMTP_PASSWORD
     response = message.send(to=email_to, smtp=smtp_options)
-    logger.info(f"send email result: {response}")
+    if response.status_code != 250:
+        raise EmailDeliveryError("Email delivery failed")
 
 
 def generate_test_email(email_to: str) -> EmailData:

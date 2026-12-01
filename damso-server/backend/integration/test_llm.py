@@ -335,3 +335,32 @@ def test_abandoned_job_is_reclaimed_without_overwriting_published_text(client, d
         f"{API}/answers/{answer['id']}", headers=child["headers"]
     ).json()
     assert shared["text"] == "먼저 공개한 원문"
+
+
+def test_claude_request_carries_the_ending_rule_and_length_guide():
+    long_story = "어머니께 내복을 사드렸어요. " * 20
+
+    def handler(request):
+        payload = json.loads(request.content)
+        guidance = payload["system"][1]["text"]
+        assert "[문장 종결어미 기준]" in guidance and "해요체" in guidance
+        assert f"실제 입력은 {len(long_story)}자다." in guidance
+        summary = payload["output_config"]["format"]["schema"]["properties"]["summary"]
+        # The schema keeps only the ending rule so its compiled form is reusable.
+        assert "해요체" in summary["description"]
+        assert "실제 입력은" not in summary["description"]
+        assert long_story not in payload["system"][0]["text"]
+        return response()
+
+    ClaudeProvider(KEY, transport=httpx2.MockTransport(handler)).organize(
+        question="질문", original_text=long_story
+    )
+
+    def short(request):
+        guidance = json.loads(request.content)["system"][1]["text"]
+        assert "요약 분량" not in guidance and "종결어미" not in guidance
+        return response()
+
+    ClaudeProvider(KEY, transport=httpx2.MockTransport(short)).organize(
+        question="질문", original_text="짧은 답", summary_style="diary"
+    )
