@@ -34,9 +34,9 @@ scripts/setup.sh
 scripts/damso.sh start
 ```
 
-1. `setup.sh`가 서버·앱·3D 서재의 의존성을 설치합니다. 목소리 합성까지 쓰려면 `scripts/setup.sh --with-voice`로 실행합니다.
+1. `setup.sh`가 서버·앱·3D 서재의 의존성을 설치하고, 마지막에 Anthropic API 키를 한 번 물어봅니다. 붙여넣으면 내 컴퓨터에만 저장되고, Enter로 건너뛰면 3단계에서 등록할 수 있습니다. 목소리 합성까지 쓰려면 `scripts/setup.sh --with-voice`로 실행합니다.
 2. `damso.sh start`가 DB를 만들고 서버(8000)·앱 미리보기(8081)·3D 서재(5174)를 켭니다. 처음에는 Whisper 모델(약 1.6GB)을 내려받습니다.
-3. <http://127.0.0.1:8000/dev/llm>에서 Anthropic API 키를 등록합니다. 등록 직후 예시 7건이 호출되어 사용량이 발생합니다.
+3. 설치 때 키를 넣지 않았다면 <http://127.0.0.1:8000/dev/llm>에서 등록합니다. 이 화면에서 등록하면 예시 7건이 바로 호출되어 사용량이 발생합니다.
 4. <http://127.0.0.1:8081>에서 가입 → 가족 코드 연결 → 질문에 답합니다. 부모·자녀 계정이 하나씩 필요합니다(브라우저 두 개 또는 시크릿 창).
 
 끌 때는 `scripts/damso.sh stop`, 상태는 `scripts/damso.sh status`, 로그는 `tmp/run/`에 있습니다.
