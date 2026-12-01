@@ -9,12 +9,14 @@ from app.api.routes import (
     photos,
     profile,
     questions,
+    social,
     users,
     utils,
 )
 
 api_router = APIRouter()
 api_router.include_router(login.router)
+api_router.include_router(social.router)
 api_router.include_router(users.router)
 api_router.include_router(utils.router)
 for domain_router in (
