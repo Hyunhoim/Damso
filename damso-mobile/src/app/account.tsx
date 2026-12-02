@@ -37,7 +37,7 @@ export default function Account() {
     } catch (e) { setError(e instanceof Error ? e.message : '로그인하지 못했어요. 다시 시도해주세요.'); }
     finally { setBusy(false); }
   }
-  if (!emailMode) return <SafeAreaView style={s.screen}><Pressable accessibilityRole="button" accessibilityLabel="첫 설정으로 돌아가기" disabled={busy} onPress={() => router.replace('/onboarding')} style={s.back}><Icon name="back" /><Copy>첫 설정</Copy></Pressable><ScrollView contentContainerStyle={s.methods}>
+  if (!emailMode) return <SafeAreaView style={s.screen}><Pressable accessibilityRole="button" accessibilityLabel="첫 설정으로 돌아가기" disabled={busy} onPress={() => router.dismissTo('/onboarding')} style={s.back}><Icon name="back" /><Copy>첫 설정</Copy></Pressable><ScrollView contentContainerStyle={s.methods}>
     <Copy style={s.brand}>담소</Copy><Copy accessibilityRole="header" style={s.title}>{'우리 가족의 이야기,\n편하게 시작해요.'}</Copy><Copy style={s.hint}>익숙한 계정으로 시작해보세요. 처음이라면 가족에게 보일 이름과 역할을 확인해요.</Copy>
     {socialProviders.map(provider => <SocialButton key={provider} provider={provider} disabled={busy} onPress={() => { void social(provider); }} />)}
     <Copy style={s.or}>또는</Copy><Button secondary label="이메일로 가입하기" disabled={busy} onPress={() => { setSignup(true); setEmailMode(true); setError(''); }} />

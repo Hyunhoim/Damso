@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { Stack as WebStack } from 'expo-router/js-stack';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { useEffect } from 'react';
@@ -7,11 +8,27 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BackendProvider, useBackend } from '../BackendState';
 import { AppProvider } from '../AppState';
 import { colors } from '../theme';
+import { useReducedMotion } from '../useReducedMotion';
+
+const slideScreens = ['onboarding', 'account', 'story/[id]'];
 
 function AccountStack() {
   const backend = useBackend();
+  const reducedMotion = useReducedMotion();
   if (!backend.ready) return <View style={s.loading}><ActivityIndicator color={colors.green} size="large" accessibilityLabel="로그인 상태를 확인하는 중" /></View>;
-  return <Stack key={backend.profile?.id || 'guest'} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface }, animation: 'none' }} />;
+  const accountKey = backend.profile?.id || 'guest';
+  if (Platform.OS === 'web') {
+    return <WebStack key={accountKey} screenOptions={({ route }) => ({
+      headerShown: false,
+      cardStyle: { backgroundColor: colors.surface },
+      animation: !reducedMotion && slideScreens.includes(route.name) ? 'slide_from_right' : 'none',
+    })} />;
+  }
+  return <Stack key={accountKey} screenOptions={({ route }) => ({
+    headerShown: false,
+    contentStyle: { backgroundColor: colors.surface },
+    animation: !reducedMotion && slideScreens.includes(route.name) ? 'slide_from_right' : 'none',
+  })} />;
 }
 export default function RootLayout() {
   const { width } = useWindowDimensions();
