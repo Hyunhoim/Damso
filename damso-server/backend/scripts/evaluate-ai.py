@@ -1,17 +1,129 @@
 """Small, repeatable live evaluation on synthetic text; no user DB writes."""
 # ruff: noqa: T201
 
+import argparse
 import hashlib
 import json
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.llm import PROMPT_PATH, PROMPT_VERSION, ProviderError, configured_provider
+from app.llm import (
+    MODEL,
+    PROMPT_PATH,
+    PROMPT_VERSION,
+    ProviderError,
+    configured_provider,
+)
 from app.llm_cases import CASES
+
+BACKEND = Path(__file__).resolve().parents[1]
+EXPECTED = json.loads((BACKEND / "evals/llm_expectations.json").read_text("utf-8"))
+
+
+def grade(result: dict) -> list[str]:
+    """Rule checks only; a pass does not mean the summary reads well."""
+    rules = EXPECTED.get(result["id"])
+    if "error_code" in result:
+        return [f"호출 실패: {result['error_code']}"]
+    if not rules:
+        return []
+    out = result["output"]
+    summary, question = out.get("summary") or "", out.get("follow_up_question") or ""
+    text = f"{out.get('title') or ''} {summary} {question}"
+    problems = []
+    if out.get("status") not in rules["status"]:
+        problems.append(f"상태 {out.get('status')} (기대 {'/'.join(rules['status'])})")
+    for group in rules.get("keep", []) if out.get("status") == "ready" else []:
+        if not any(word in summary for word in group):
+            problems.append(f"빠짐: {' 또는 '.join(group)}")
+    for word in rules.get("forbid", []):
+        if word in text:
+            problems.append(f"들어가면 안 됨: {word}")
+    if rules.get("question") is False and question:
+        problems.append("꼬리질문이 없어야 함")
+    if rules.get("question") is True and not question:
+        problems.append("꼬리질문이 있어야 함")
+    if question.count("?") + question.count("？") > 1:
+        problems.append("꼬리질문이 둘 이상")
+    if rules.get("empty_summary") and summary:
+        problems.append("요약이 비어 있어야 함")
+    if (
+        rules.get("max_ratio")
+        and len(summary) > len(result["input"]) * rules["max_ratio"]
+    ):
+        problems.append(f"요약이 김 ({len(summary)}자 / 원문 {len(result['input'])}자)")
+    sentences = [s.strip() for s in re.split(r"[.!?。]+", summary) if s.strip()]
+    style = rules.get("ending") if out.get("status") == "ready" else None
+    if style == "haeyo" and not all(s.endswith(("요", "죠")) for s in sentences):
+        problems.append("해요체가 아닌 문장 있음")
+    if style == "banmal" and any(s.endswith(("요", "니다")) for s in sentences):
+        problems.append("반말이어야 하는데 존댓말 문장 있음")
+    if style == "diary" and not all(s.endswith("다") for s in sentences):
+        problems.append("일기체(…다)가 아닌 문장 있음")
+    return problems
+
+
+def write_review(report: dict, target: Path) -> Path:
+    """Side-by-side sheet for people to read; the rule checks are only a first pass."""
+    results = report["results"]
+    graded = [(r, grade(r)) for r in results]
+    passed = sum(not problems for _, problems in graded)
+    lines = [
+        f"# 요약 평가 검토표 ({report.get('model', '모델 미기록')} · {report['prompt_version']})",
+        "",
+        f"- 실행: {report['tested_at']}",
+        f"- 자동 검사 통과: {passed} / {len(results)}건 (참고용. 자연스러움은 아래에서 직접 읽고 판단)",
+        "",
+        "| 케이스 | 상태 | 초 | 자동 검사 |",
+        "| --- | --- | ---: | --- |",
+    ]
+    for result, problems in graded:
+        status = result.get("output", {}).get("status", "-")
+        lines.append(
+            f"| {result['id']} | {status} | {result.get('seconds', '-')} | "
+            f"{'통과' if not problems else '; '.join(problems)} |"
+        )
+    for result, problems in graded:
+        out = result.get("output", {})
+        lines += [
+            "",
+            f"## {result['id']}",
+            "",
+            f"**질문** {result.get('question', '')}",
+            "",
+            f"**원문** {result.get('input', '')}",
+            "",
+            f"**제목** {out.get('title') or '(없음)'}",
+            "",
+            f"**요약** {out.get('summary') or '(없음)'}",
+            "",
+            f"**꼬리질문** {out.get('follow_up_question') or '(없음)'}",
+            "",
+            f"**자동 검사** {'통과' if not problems else '; '.join(problems)}",
+            "",
+            "**사람 평가** 사실 보존 [ ] · 말투 [ ] · 꼬리질문 적절 [ ] · 메모:",
+        ]
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return target
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--grade",
+        metavar="JSON",
+        help="re-grade a saved result file without calling the API",
+    )
+    args = parser.parse_args()
+    if args.grade:
+        source = Path(args.grade)
+        review = write_review(
+            json.loads(source.read_text("utf-8")), source.with_suffix(".md")
+        )
+        print("Saved:", review)
+        return
     provider = configured_provider()
     if provider is None:
         raise SystemExit("LLM key missing; no API called")
@@ -90,6 +202,7 @@ def main() -> None:
     target.mkdir(parents=True, exist_ok=True)
     report = {
         "tested_at": datetime.now(UTC).isoformat(),
+        "model": MODEL,
         "prompt_version": PROMPT_VERSION,
         "prompt_sha256": hashlib.sha256(PROMPT_PATH.read_bytes()).hexdigest(),
         "synthetic_text_only": True,
@@ -101,6 +214,7 @@ def main() -> None:
     )
     file.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print("Saved:", file.name, flush=True)
+    print("Saved:", write_review(report, file.with_suffix(".md")).name, flush=True)
 
 
 if __name__ == "__main__":
