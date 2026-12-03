@@ -218,3 +218,14 @@ def test_setup_reports_local_stt_and_tests_audio_without_saving(monkeypatch):
         assert tested.status_code == 200 and tested.json()["saved_to_library"] is False
         assert tested.json()["transcript"] == "어머니께 내복을 사드렸어요."
         assert not list((settings.STORAGE_ROOT.parent / "setup-tests").glob("*"))
+
+
+def test_server_settings_guard_against_invented_endings(tmp_path):
+    provider = whisper("그날은 비가 많이 왔습니다.")
+    provider.transcribe(audio_path(tmp_path), language="ko")
+    _, options = provider.model.calls[0]
+    # Dropping text placed in silence needs word timestamps and the threshold together.
+    assert options["word_timestamps"] is True
+    assert options["hallucination_silence_threshold"] == 1.0
+    assert options["temperature"] == 0.0
+    assert options["condition_on_previous_text"] is False

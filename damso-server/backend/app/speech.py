@@ -14,6 +14,18 @@ from app.core.config import settings
 from app.llm import ProviderError
 
 MODEL_LABEL = f"Whisper · {settings.WHISPER_MODEL} (로컬)"
+# Whisper invents closing phrases over trailing silence ("시청해주셔서 감사합니다").
+# Word timestamps let it drop text placed in silence; see evals/README.md.
+TRANSCRIBE_OPTIONS: dict[str, Any] = {
+    "beam_size": 5,
+    "vad_filter": True,
+    "vad_parameters": {"min_silence_duration_ms": 500, "speech_pad_ms": 200},
+    "condition_on_previous_text": False,
+    "temperature": 0.0,
+    "word_timestamps": True,
+    "hallucination_silence_threshold": 1.0,
+    "no_repeat_ngram_size": 3,
+}
 _LOCK = threading.Lock()
 _MODEL: Any = None
 _READY = False
@@ -127,13 +139,7 @@ class WhisperProvider:
             raise ProviderError("PROVIDER_UNAVAILABLE") from None
         started = time.monotonic()
         try:
-            segments, _ = model.transcribe(
-                samples,
-                language="ko",
-                beam_size=5,
-                vad_filter=True,
-                condition_on_previous_text=False,
-            )
+            segments, _ = model.transcribe(samples, language="ko", **TRANSCRIBE_OPTIONS)
             parts = []
             for segment in segments:
                 if time.monotonic() - started > settings.WHISPER_TIMEOUT_SECONDS:

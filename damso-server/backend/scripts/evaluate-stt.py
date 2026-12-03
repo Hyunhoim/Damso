@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 
 from app.core.config import settings
-from app.speech import wav_for_speech
+from app.speech import TRANSCRIBE_OPTIONS, wav_for_speech
 
 BACKEND = Path(__file__).resolve().parents[1]
 SENTENCES = json.loads((BACKEND / "evals/stt_sentences.json").read_text("utf-8"))
@@ -32,23 +32,13 @@ REPORTS = BACKEND / "data/eval/reports"
 CLOVA_KEY = BACKEND / "data/integrations/clova-speech.json"
 AUDIO = {".m4a", ".wav", ".mp3", ".webm", ".ogg", ".flac", ".mp4", ".aac"}
 
-# Server settings today, a variant aimed at invented endings, and other sizes.
-SERVER = {"beam_size": 5, "vad_filter": True, "condition_on_previous_text": False}
+# The server's live settings, the plain settings they replaced, and other sizes.
+BASIC = {"beam_size": 5, "vad_filter": True, "condition_on_previous_text": False}
 WHISPER: dict[str, tuple[str, dict[str, Any]]] = {
-    "turbo-current": ("large-v3-turbo", SERVER),
-    "turbo-guarded": (
-        "large-v3-turbo",
-        {
-            **SERVER,
-            "temperature": 0.0,
-            "word_timestamps": True,
-            "hallucination_silence_threshold": 1.0,
-            "no_repeat_ngram_size": 3,
-            "vad_parameters": {"min_silence_duration_ms": 500, "speech_pad_ms": 200},
-        },
-    ),
-    "large-v3": ("large-v3", SERVER),
-    "small": ("small", SERVER),
+    "turbo-current": ("large-v3-turbo", TRANSCRIBE_OPTIONS),
+    "turbo-basic": ("large-v3-turbo", BASIC),
+    "large-v3": ("large-v3", TRANSCRIBE_OPTIONS),
+    "small": ("small", TRANSCRIBE_OPTIONS),
 }
 # Endings Whisper tends to invent over silence; checked only when absent from the text.
 INVENTED = ["감사합니다", "시청해주셔서", "구독", "다음영상", "뉴스", "고맙습니다"]
@@ -200,7 +190,7 @@ def make_clone(reference: Path, reference_text: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--candidates", default="turbo-current,turbo-guarded,small")
+    parser.add_argument("--candidates", default="turbo-current,turbo-basic,small")
     parser.add_argument("--speakers", default="")
     parser.add_argument("--clova", action="store_true", help="billed per call")
     parser.add_argument("--download", action="store_true", help="fetch missing models")

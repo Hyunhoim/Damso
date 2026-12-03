@@ -9,7 +9,7 @@
 
 ## 음성 인식
 
-- 후보: `turbo-current`(서버 현재 설정), `turbo-guarded`(끝 무음에서 말을 지어내지 않도록 조정), `small`, `large-v3`. `--candidates`로 고르고, 없는 모델은 `--download`로 받습니다.
+- 후보: `turbo-current`(서버 현재 설정. 끝 무음에서 말을 지어내지 않도록 조정한 값), `turbo-basic`(조정 전 기본 설정), `small`, `large-v3`. 서버 설정은 `app/speech.py`의 `TRANSCRIBE_OPTIONS`에 있고 평가 스크립트가 그 값을 그대로 씁니다. `--candidates`로 고르고, 없는 모델은 `--download`로 받습니다.
 - CLOVA Speech는 `--clova`를 붙이고 `data/integrations/clova-speech.json`(`secret_key`, `invoke_url`)이 있을 때만 돌립니다. 건당 과금됩니다.
 - 지표: 글자 오류율(공백·문장부호 제외), 완전 일치 건수, 정답에 없는 끝말을 지어낸 건수, 음성 1초당 처리 시간.
 - 숫자를 "12만 원"처럼 아라비아 숫자로 적으면 정답("십이만 원")과 달라 오류로 잡힙니다. 숫자 문장(s07, s08, s18)은 표의 문장을 직접 보고 판단하세요.
