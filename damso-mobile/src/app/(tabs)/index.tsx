@@ -9,6 +9,7 @@ import { Button, Copy, Header, Icon } from '../../components/Ui';
 import { VoiceButton } from '../../components/VoiceButton';
 import { names, questions } from '../../data/stories';
 import { colors, fonts } from '../../theme';
+import { filePart } from '../../api/uploadPart';
 
 type Mode = 'questions' | 'voice' | 'text' | 'processing' | 'recovery' | 'declined' | 'review' | 'error' | null;
 export default function Home() {
@@ -83,8 +84,7 @@ export default function Home() {
       if (voice) {
         if (!recordingUri) throw new Error('먼저 녹음을 마쳐주세요.');
         const form = new FormData();
-        if (Platform.OS === 'web') { const blob = await (await fetch(recordingUri)).blob(); form.append('file', blob, 'recording.webm'); }
-        else form.append('file', { uri: recordingUri, name: 'recording.m4a', type: 'audio/mp4' } as unknown as Blob);
+        form.append('file', await filePart(recordingUri), Platform.OS === 'web' ? 'recording.webm' : 'recording.m4a');
         const asset = await backend.api<{ id: string }>('/audio', form); if (!valid(version)) return; body = { audio_id: asset.id };
       }
       const previous = draft?.question_id === question.id ? draft.id : question.answer_id;
