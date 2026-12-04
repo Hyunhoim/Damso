@@ -22,6 +22,8 @@
 
 앱 복귀 주소는 OAUTH_REDIRECT_URIS의 정확한 허용 목록으로 관리합니다. 기본 웹은 localhost/127.0.0.1:8081의 `/auth/callback`, 네이티브는 `damso://auth/callback`입니다. 웹 호스팅은 이 경로도 index.html로 전달해야 합니다. 휴대폰 시스템 브라우저도 접근 가능한 API 주소가 필요하며 개발 PC의 loopback 주소를 임의로 휴대폰 LAN 주소로 바꾸지 마세요. USB reverse를 쓰거나 접근 가능한 HTTPS 개발 서버로 맞춥니다.
 
+실제 휴대폰(Expo Go)으로 시험할 때는 `scripts/damso.sh phone`을 씁니다. 각자 ngrok 계정의 무료 고정 도메인을 `backend/.env.local`의 `DAMSO_PHONE_URL=https://<도메인>.ngrok-free.app`에 넣고 `ngrok config add-authtoken`으로 인증해 둡니다. 이 모드는 API를 그 도메인으로 공개하고 서버의 OAUTH_PUBLIC_BASE_URL과 앱의 EXPO_PUBLIC_API_URL을 그 주소로 맞추며, 앱 번들은 Expo 터널(`exp://…exp.direct`)로 내보냅니다. 제공자 콘솔에는 `https://<도메인>/api/v1/login/social/<제공자>/callback`도 추가로 등록합니다. 개발 서버가 인터넷에 열리므로 시험이 끝나면 `scripts/damso.sh stop`으로 끕니다. 3D 서재(5174)는 이 모드에서 휴대폰에 열리지 않습니다.
+
 새 Expo 공식 모듈 expo-web-browser·expo-crypto를 추가했고 SDK 58 내 호환 패치를 적용했습니다. Android/iOS 설치 앱은 다시 빌드해야 합니다. Expo Go에서 고정 scheme 인증을 실제 앱과 동일하게 시험하지 않습니다. 실제 제공자 테스트에는 콘솔 키·허용 사용자·일치하는 콜백 설정이 필요합니다.
 
 검증은 `scripts/test-backend.py`의 독립 damso_test DB에서 수행하며 실제 제공자 HTTP는 MockTransport로 대체합니다. 브라우저 E2E도 제공자 인증 페이지와 사용자 정보를 가상 응답으로 대체했습니다. 이 결과가 실제 카카오·Google·네이버 계정 로그인이나 Android/iPhone 인증 복귀를 검증한 것은 아닙니다. 운영 reverse proxy·관측 도구에서도 인증 콜백의 query와 Authorization을 기록하지 않도록 설정해야 합니다.
