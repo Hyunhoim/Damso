@@ -41,3 +41,7 @@ afplay local/narration.wav
 `local/`과 `.venv/`는 Git에서 제외됩니다. 실제 녹음, 전사, 요약문, 가중치는 로컬에 보관하세요.
 
 [Qwen 공식 모델과 보이스 클로닝 API](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base)
+
+### 억양 비교
+
+같은 참조 녹음·전사·요약문으로 실행 명령 끝에 `--temperature 0.9 --seed 42` 또는 `--temperature 0.7 --seed 42`를 붙이고 서로 다른 WAV 파일에 저장하세요. 온도를 낮추면 주 생성 단계에서 확률이 높은 토큰을 더 자주 고릅니다. 화자 유사도와 지역 억양은 직접 들어 보고 판단하세요. 온도 옵션을 생략하면 담소 기본값 0.7를 사용합니다.
