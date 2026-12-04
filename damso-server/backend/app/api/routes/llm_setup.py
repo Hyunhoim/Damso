@@ -23,18 +23,9 @@ from app.llm import (
 )
 from app.llm_cases import CASES
 from app.rate_limit import client_key, enforce_limit
-from app.speech import (
-    SpeechCredential,
-)
-from app.speech import (
-    configured_provider as configured_speech_provider,
-)
-from app.speech import (
-    credential as speech_credential,
-)
-from app.speech import (
-    save_credential as save_speech_credential,
-)
+from app.speech import MODEL_LABEL as STT_MODEL_LABEL
+from app.speech import available as speech_available
+from app.speech import configured_provider as configured_speech_provider
 from app.summary_styles import SummaryStyle
 
 ASSETS = Path(__file__).resolve().parents[2] / "setup_ui"
@@ -103,8 +94,8 @@ def status() -> dict[str, Any]:
         "configured": credential() is not None,
         "model": MODEL,
         "prompt_version": PROMPT_VERSION,
-        "stt": "configured" if speech_credential() else "not_configured",
-        "stt_model": "CLOVA Speech · 장문 인식",
+        "stt": "configured" if speech_available() else "not_configured",
+        "stt_model": STT_MODEL_LABEL,
         "cases": CASES,
     }
 
@@ -152,23 +143,6 @@ class TestInput(BaseModel):
     summary_style: SummaryStyle = "auto"
 
 
-@router.post("/speech/key")
-async def register_speech_key(request: Request) -> dict[str, Any]:
-    enforce_limit(client_key(request, "speech-key"), limit=5)
-    try:
-        value = SpeechCredential.model_validate(await request.json())
-    except ValueError, ValidationError, TypeError:
-        raise HTTPException(
-            422,
-            "장문 인식 도메인의 Secret Key와 공식 Invoke URL을 확인해주세요. URL 뒤에 /recognizer/upload는 붙이지 않습니다.",
-        ) from None
-    try:
-        save_speech_credential(value)
-    except OSError:
-        raise HTTPException(503, "STT 설정을 저장하지 못했습니다.") from None
-    return {"configured": True, "validated": False}
-
-
 @router.post("/speech/test")
 def test_speech_output(
     request: Request,
@@ -179,7 +153,9 @@ def test_speech_output(
     enforce_limit(client_key(request, "speech-test"), limit=5, seconds=300)
     speech, llm = configured_speech_provider(), configured_provider()
     if not speech or not llm:
-        raise HTTPException(409, "먼저 CLOVA Speech와 HCX-007 키를 등록해주세요.")
+        raise HTTPException(
+            409, "Whisper 모델을 내려받고 Claude API 키를 등록해주세요."
+        )
     if not TEST_LOCK.acquire(blocking=False):
         raise HTTPException(409, "앞선 테스트가 진행 중입니다.")
     try:

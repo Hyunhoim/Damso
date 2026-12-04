@@ -29,6 +29,7 @@ from app.models import (
 )
 from app.rate_limit import client_key, enforce_limit
 from app.utils import generate_new_account_email, send_email
+from app.voice import delete_user_voice
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -90,6 +91,12 @@ def update_user_me(
     Update own user.
     """
 
+    if (
+        "email" in user_in.model_fields_set
+        and user_in.email is None
+        and current_user.password_enabled
+    ):
+        raise HTTPException(422, "Keep an email for password login")
     if user_in.email:
         existing_user = crud.get_user_by_email(session=session, email=user_in.email)
         if existing_user and existing_user.id != current_user.id:
@@ -113,6 +120,8 @@ def update_password_me(
     """
     Update own password.
     """
+    if not current_user.password_enabled:
+        raise HTTPException(409, "Use your connected social account")
     verified, _ = verify_password(body.current_password, current_user.hashed_password)
     if not verified:
         raise HTTPException(status_code=400, detail="Incorrect password")
@@ -156,8 +165,11 @@ def delete_user_me(session: SessionDep, current_user: CurrentUser) -> Any:
     photos = session.exec(
         select(StoryPhoto.id).where(StoryPhoto.owner_id == current_user.id)
     ).all()
+    voice_files = delete_user_voice(session, current_user.id)
     session.delete(current_user)
     session.commit()
+    for path in voice_files:
+        path.unlink(missing_ok=True)
     for photo_id in photos:
         (settings.STORAGE_ROOT / f"{photo_id}.jpg").unlink(missing_ok=True)
     for asset_id in assets:

@@ -14,8 +14,8 @@ Local adaptations:
 2. `app/core/config.py`: load the backend's own `.env.local` with a file-relative path; default web origin is `http://localhost:8081`.
 3. `Dockerfile`: backend-only Python build, standalone uv lock, one API worker.
 4. `../compose.backend.yml`: local PostgreSQL, migration/initial-data job, API; localhost-only published ports.
-5. Added local environment initializer, standalone checks, README, and ignore rules. The original README is retained as `UPSTREAM_README.md`.
+5. Added local environment initializer, standalone checks, README, and ignore rules.
 
 The standalone `uv.lock` is generated locally from the imported `pyproject.toml`; it is not the upstream monorepo lock.
 
-Damso additions (2026-10-19): parent/child profiles, rotating sessions, 1:1 family pairing, role-specific daily and custom questions, private audio storage, answer drafts/submission, family story access, comments/reactions/notifications, and disabled STT/LLM processing interfaces. These are local additions, not features supplied by upstream. Demo Item/private routes are not exposed. See `RUNBOOK.md` and `API_CONTRACT.md`. The existing mobile app has not yet been connected.
+Damso additions include parent/child profiles, rotating sessions, family pairing, questions, audio processing, story access, and activity notifications. Unused demo Item/private routes and upstream test fixtures were removed. The legacy Item table and its migrations are retained. See `RUNBOOK.md` and `API_CONTRACT.md`.

@@ -4,11 +4,17 @@
 
 질문 하나로 부모와 자녀가 이야기를 나누는 앱입니다. 각자 편한 시간에 글이나 음성으로 답하면, 가족이 함께 보는 서재에 이야기를 모을 수 있습니다.
 
+## 로그인·계정 복구
+
+카카오·Google·네이버·이메일로 시작할 수 있습니다. 간편로그인은 처음 가입할 때 이름과 부모/자녀 역할을 확인하고, 기존 사용자는 같은 가족·서재 계정으로 로그인합니다. 설정에서 로그인 방법을 연결·해제할 수 있습니다. 개발자 콘솔 등록 전에는 이메일 가입을 이용해주세요.
+
+작성 중인 이야기를 다시 열거나 이전 입력으로 복구할 수 있고, 비밀번호 재설정과 휴대폰 일일 알림을 지원합니다. 소셜 로그인·SMTP의 실제 서비스 설정과 실기기 검증은 별도입니다. [설정 및 검증 안내](damso-server/backend/RUNBOOK.md)
+
 ## Features & Demo
 
 ### 오늘의 질문과 음성 답변
 
-기본 질문에는 글이나 음성으로 답할 수 있습니다. 서버에 연결된 상태에서 녹음하면 CLOVA Speech가 음성을 글로 옮기고, HyperCLOVA X가 제목과 1인칭 요약 초안을 만듭니다. 작성자가 초안을 읽어 보고 제출하면 가족이 읽을 수 있습니다.
+기본 질문에는 글이나 음성으로 답할 수 있습니다. 서버에 연결된 상태에서 녹음하면 서버의 Whisper 모델이 음성을 글로 옮기고, Claude가 제목과 1인칭 요약 초안을 만듭니다. 작성자가 초안을 읽어 보고 제출하면 가족이 읽을 수 있습니다.
 
 <p><img src="docs/readme/questions.webp" width="280" alt="오늘의 질문 화면에 표시된 마이크 버튼과 글로 남기기 메뉴" /></p>
 
@@ -35,10 +41,10 @@ flowchart TD
 
     subgraph WORK["2. 전사·요약과 검토"]
       D --> F["전사 작업 등록"]
-      F --> G["워커가 CLOVA Speech로 전사"]
+      F --> G["워커가 Whisper로 전사"]
       E --> H["요약 작업 등록"]
       G --> H
-      H --> I["워커가 HyperCLOVA X로 제목·1인칭 초안 생성"]
+      H --> I["워커가 Claude로 제목·1인칭 초안 생성"]
       I --> J{"현재 답변 리비전인가?"}
       J -->|"예"| K["작성자에게 초안 표시"]
       J -->|"아니요"| X["교체된 답변의 처리 결과 폐기"]
@@ -69,9 +75,12 @@ flowchart TD
 | 앱 | Expo, React Native, Expo Router, TypeScript |
 | 3D | Three.js, React Three Fiber, Vite |
 | 서버·데이터 | FastAPI, SQLAlchemy, Alembic, PostgreSQL |
-| 음성·요약 | CLOVA Speech, HyperCLOVA X HCX-007 |
+| 음성·요약 | Whisper(faster-whisper, 로컬 전사), Claude Opus 5.5(요약·꼬리질문) |
+| 목소리 | OmniVoice(로컬 음성 클로닝, 선택 설치 `uv sync --extra tts`) |
 
 ## How to Run
+
+처음 받았다면 [SETUP.md](SETUP.md)의 순서대로 설치하세요. macOS는 `scripts/setup.sh` 후 `scripts/damso.sh start` 두 줄입니다. API 키는 저장소에 넣지 않고 각자 등록합니다.
 
 Windows에서 Git과 Node.js를 준비합니다. 화면 미리보기는 계정과 AI 키 없이 열 수 있습니다.
 
@@ -93,10 +102,12 @@ uv sync --python 3.14
 .venv/Scripts/python.exe -X utf8 scripts/run-local.py
 ```
 
+macOS에서는 PostgreSQL을 먼저 설치한 뒤(`brew install postgresql@18`) 저장소 루트에서 `scripts/damso.sh start`로 서버·앱 미리보기·3D 서재를 한 번에 켭니다. `scripts/damso.sh stop`으로 끄고 `status`로 상태를 확인합니다.
+
 [로컬 키 설정](http://127.0.0.1:8000/dev/llm)에서 STT·LLM 키를 등록합니다. [API 계약](damso-server/backend/API_CONTRACT.md)에 따라 가족 계정을 연결한 뒤 앱 설정에서 로그인합니다.
 
 ## Appendix
 
 - **비동기 처리** · 전사와 요약을 별도 작업으로 실행합니다. 워커는 결과를 저장하기 전에 답변 리비전을 확인합니다. 그사이 답변이 바뀌었다면 이전 처리 결과를 저장하지 않습니다. [작업 처리 코드](damso-server/backend/app/processing.py)
 - **공개 권한** · 작성자가 공개한 본문은 연결된 가족이 읽을 수 있습니다. 원문과 원음은 각각 공유하거나 해제할 수 있습니다. [답변 API](damso-server/backend/app/api/routes/answers.py)
-- **개발 검증** · 저장소 루트에서 `npm test --prefix damso-mobile`로 9개 단위 테스트를 실행할 수 있습니다. [모바일 개발 기록](damso-mobile/README.md) · [백엔드 실행 가이드](damso-server/backend/RUNBOOK.md)
+- **개발 검증** · 저장소 루트에서 `npm test --prefix damso-mobile`로 25개 단위 테스트를 실행할 수 있습니다. [모바일 개발 기록](damso-mobile/README.md) · [백엔드 실행 가이드](damso-server/backend/RUNBOOK.md)

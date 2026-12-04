@@ -2,7 +2,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
-import httpx
+import httpx2
 import pytest
 from pydantic import ValidationError
 from sqlmodel import select
@@ -12,7 +12,7 @@ from app.api.routes import answers as answer_routes
 from app.api.routes import questions as question_routes
 from app.domain_models import AnswerInputRevision, DailyFollowUp
 from app.domain_schemas import ModelResult
-from app.llm import HCXProvider
+from app.llm import ClaudeProvider
 from app.processing import process_one
 from integration.test_flows import API, draft, pair, submit, upload
 from integration.test_llm import KEY, response
@@ -21,9 +21,9 @@ from integration.test_llm import KEY, response
 def writer(
     status="ready", summary="오늘 시장에 다녀왔어요.", question="무엇을 사셨나요?"
 ):
-    return HCXProvider(
+    return ClaudeProvider(
         KEY,
-        transport=httpx.MockTransport(
+        transport=httpx2.MockTransport(
             lambda _: response(
                 {"status": status, "summary": summary, "follow_up_question": question}
             )

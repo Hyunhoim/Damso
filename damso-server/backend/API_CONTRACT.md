@@ -1,5 +1,25 @@
 # 모바일 연결용 API
 
+## 2026-11-30 간편로그인
+
+브라우저 기반 Authorization Code 인증을 서버가 중개합니다. 앱은 제공자 access token·secret을 보관하지 않습니다. state는 서버에서 해시로 저장하고 한 번만 사용하며, 앱 복귀는 5분 유효한 일회용 ticket입니다. ticket은 앱이 만든 PKCE S256 검증값과 함께 교환해야 합니다. Google 제공자 코드 교환에도 별도의 PKCE를 사용합니다.
+
+| 요청 | 동작 |
+| --- | --- |
+| `GET /login/social/providers` | kakao·google·naver의 configured 여부. 키는 반환하지 않음 |
+| `POST /login/social/{provider}/start` | redirect_uri·code_challenge로 시작. authorization_url 반환. redirect_uri는 서버 허용 목록과 정확히 일치해야 함 |
+| `GET /login/social/{provider}/callback` | 제공자 전용. state·code를 확인하고 허용된 앱 주소로 ticket 또는 제한된 오류 코드와 함께 복귀 |
+| `POST /login/social/exchange` | ticket·verifier. 기존 계정이면 `{status:authenticated,tokens}`, 처음이면 `{status:signup,name,provider}` |
+| `POST /login/social/signup` | ticket·verifier·full_name·role(parent/child)·consent:true. 명시적 가입 후 기존 형식의 담소 토큰 발급 |
+| `GET /login/social/connections` | 로그인한 본인의 연결 상태·이메일 로그인 가능 여부 |
+| `POST /login/social/{provider}/link/start` | 로그인한 본인 계정에 연결 시작. 본인·token_version에 바인딩 |
+| `POST /login/social/link/exchange` | 로그인한 동일 계정에서 ticket·verifier를 검증해 연결. 가족·이름·역할·기록 변경 없음 |
+| `DELETE /login/social/connections/{provider}` | 연결 해제와 담소 전체 세션 폐기. 마지막 로그인 수단은 해제 불가 |
+
+이메일 주소로 계정을 자동 병합하지 않습니다. 인증된 이메일이 기존 계정과 겹치면 기존 방식으로 로그인한 뒤 직접 연결하도록 409로 안내합니다. 이메일이 없거나 검증되지 않은 소셜 계정은 email:null을 허용하고 임의의 이메일을 만들지 않습니다. 이 계정은 password_enabled:false이며 비밀번호 재설정·변경으로 이메일 로그인을 우회할 수 없습니다. 기존 이메일 계정은 password_enabled:true를 유지합니다. 소셜 계정 식별키는 (provider,subject) 유일 조합이며 이메일 변경과 독립적입니다.
+
+소셜 연결 해제는 담소 계정의 로그인 방법을 제거하는 동작입니다. 제공자 계정 전체 로그아웃이나 제공자 콘솔의 정보 제공 동의 철회와는 별개입니다. 탈퇴 시 SocialIdentity와 연결 시도 데이터는 사용자 FK의 CASCADE로 삭제합니다. 만료 시도는 새 시작 요청·유지보수 명령에서 정리합니다. 제공자 raw 오류·토큰을 응답하거나 보관하지 않으며 Uvicorn 인증 콜백 로그의 query도 제거합니다.
+
 기본 주소: `http://127.0.0.1:8000/api/v1`. 휴대폰에서는 PC의 LAN 주소와 해당 주소로 실행한 API가 필요합니다. AI 키·DB 비밀번호는 Expo 공개 변수에 넣지 않습니다.
 
 ## 가입 → 연결 → 질문
@@ -17,7 +37,7 @@
 
 `POST /answers`에 `{"question_id":"질문 UUID","text":"첫 월급으로 내복을 사드렸어요."}`를 보내면 201과 초안 ID를 반환합니다. 음성은 `POST /audio`에 multipart `file`로 업로드하고 `text` 대신 `audio_id`를 보냅니다.
 
-- `GET /answers/drafts`: 작성 중 초안 복구.
+- `GET /answers/drafts?skip=0&limit=30`: 본인의 작성 중 초안. 배열 반환, 최대 100개씩, 최신 수정 순. 결과 수가 limit과 같으면 다음 페이지 조회.
 - `PATCH /answers/{id}`: `{"text":"수정한 원문"}`. 수정 전 원문 보존, revision 증가.
 - `POST /answers/{id}/submit`: `{"title":"첫 월급","text":"공개할 최종 글","share_audio":false}`.
 - `text`를 생략하면 생성된 요약 초안을 기본으로 공개합니다. `use_summary:false`를 보내면 수정한 원문·입력 원문·전사문 순서로 사용합니다. 작성자 확인 없이 AI가 자동 제출하지는 않습니다.
@@ -51,13 +71,13 @@
 
 ## AI 상태
 
-`GET /answers/{id}/processing`은 `providers`와 `jobs`를 반환합니다. STT(CLOVA Speech)와 LLM(HCX-007)은 각각 키가 있으면 `configured`, 없으면 `not_configured`입니다. 설정 여부는 실제 인증 성공을 뜻하지 않습니다. 키가 없는 작업은 `waiting_provider`, 준비된 작업은 `queued`로 저장합니다. `waiting_provider`를 무한 폴링하지 않습니다.
+`GET /answers/{id}/processing`은 `providers`와 `jobs`를 반환합니다. STT(로컬 Whisper)는 모델 파일이 내려받아져 있으면, LLM(Claude)은 키가 있으면 `configured`이고 아니면 `not_configured`입니다. 설정 여부는 실제 인증 성공을 뜻하지 않습니다. 키가 없는 작업은 `waiting_provider`, 준비된 작업은 `queued`로 저장합니다. `waiting_provider`를 무한 폴링하지 않습니다.
 
 `POST /answers/{id}/processing`은 현재 revision의 작업을 중복 없이 확보합니다. `POST /answers/{id}/processing/{job_id}/retry`는 실패 작업을 다시 대기시킵니다. `running`, `succeeded`, `failed`, `superseded`도 화면에서 처리하세요. `AUTH_FAILED`, `ACCESS_DENIED`, `RATE_LIMITED`, `PROVIDER_TIMEOUT`, `INVALID_PROVIDER_OUTPUT` 등 제한된 오류 코드만 반환합니다.
 
 음성 답변은 STT 완료 후 작성자 전용 `transcript`에 저장하고 LLM 작업을 생성합니다. 빈 전사는 `NO_SPEECH`, 길이 초과는 `AUDIO_TOO_LONG`, 잘못된 음성은 `INVALID_AUDIO`로 실패하며 원본은 보존합니다. 음성 변환·외부 호출 실패 시 오류 코드를 표시하고 재시도 API를 사용하세요.
 
-HCX-007이 생성한 요약·단일 꼬리질문은 작성자 답변의 `summary_draft`, `follow_up_question`에 저장합니다. 질문이 적절하지 않으면 null입니다. 원문은 보존하며, 작성자가 확인·제출한 요약만 서재에 공개합니다. 이후 AI 처리가 완료되어도 이미 제출한 본문을 덮어쓰지 않습니다.
+Claude가 생성한 요약·단일 꼬리질문은 작성자 답변의 `summary_draft`, `follow_up_question`에 저장합니다. 질문이 적절하지 않으면 null입니다. 원문은 보존하며, 작성자가 확인·제출한 요약만 서재에 공개합니다. 이후 AI 처리가 완료되어도 이미 제출한 본문을 덮어쓰지 않습니다.
 
 키 등록·개발용 실호출 화면은 `http://127.0.0.1:8000/dev/llm`입니다. 모바일 설정 페이지에 키를 넣지 않습니다. 이 화면은 로컬 실행에서만 활성화되며 Swagger·앱 API와 분리되어 있습니다.
 
@@ -68,14 +88,14 @@ HCX-007이 생성한 요약·단일 꼬리질문은 작성자 답변의 `summary
 - `PATCH /users/me/password`: `current_password`, `new_password`. 변경 후 재로그인.
 - 모바일 refresh token은 OS 보안 저장소에 보관하고 URL·로그에 넣지 않습니다.
 - 401/403 인증·권한, 404 조회 가능한 자료 없음, 409 연결·중복·상태 충돌, 413 크기 초과, 422 입력 오류, 429 제한(`Retry-After`), 503 DB 또는 이메일 미준비.
-- 비밀번호 복구는 SMTP 설정과 모바일 복구 링크 화면이 별도로 필요합니다.
+- 비밀번호 복구 화면은 `/reset-password`입니다. `POST /password-recovery/{email}`은 SMTP 설정이 필요하고 미등록 이메일도 같은 성공 메시지를 반환합니다. 미설정·발송 거절은 503입니다. `POST /reset-password/`에 token·new_password를 보내면 한 번만 적용되고 기존 로그인 세션이 폐기됩니다.
 
 ## 가족 표시 호칭
 
 - `PATCH /families/me/settings`: 자녀 본인만 `{"parent_label":"어머니"}`로 설정. 허용값 `부모님`, `엄마`, `아빠`, `어머니`, `아버지`. 연결 전 409, 부모 호출 403.
 - `GET /families/me`의 `settings.parent_label`은 현재 사용자의 연결별 설정이며 기본 `부모님`. 새 가족 연결 시 기본값으로 초기화.
 - 이야기 응답의 `author_name`은 원래 계정 이름을 유지. `author_display_name`과 `author_story_label`은 조회자 기준 표시값. 본인 기록은 `나`·`나의 이야기`, 자녀가 보는 부모 기록은 `어머니`·`어머니의 이야기`, 부모가 보는 자녀 기록은 `민수`·`민수의 이야기` 형태.
-- 표시 호칭을 바꿔도 원문·공개 본문·전사문·AI 초안은 바뀌지 않음. 본문 전체 이름/관계 문자열을 치환하지 않음. 신규 요약은 v1.8 공통 프롬프트로 작성자 관점의 1인칭으로 정리하며 가족 관계를 유지.
+- 표시 호칭을 바꿔도 원문·공개 본문·전사문·AI 초안은 바뀌지 않음. 본문 전체 이름/관계 문자열을 치환하지 않음. 신규 요약은 v1.11 공통 프롬프트로 작성자 관점의 1인칭으로 정리하며 가족 관계를 유지.
 
 ## 요약 문체
 
@@ -90,7 +110,7 @@ HCX-007이 생성한 요약·단일 꼬리질문은 작성자 답변의 `summary
 
 ## 정리 결과와 재답변 (2026-10-20)
 
-LLM v1.8은 `status`, `title`, `summary`, `follow_up_question`을 필수로 반환합니다. 상태는 `ready`(정리 가능), `no_story`(관련 경험 없음), `declined`(답변 중단)입니다. 비정상 JSON/상태 누락/모순은 실패로 처리합니다. no_story와 declined는 빈 title·summary와 빈 follow_up_question을 반환하며 저장 시 질문은 null로 바꿉니다. 안내 문장을 서재 본문으로 저장하지 않습니다.
+LLM v1.11은 `status`, `title`, `summary`, `follow_up_question`을 필수로 반환합니다. 상태는 `ready`(정리 가능), `no_story`(관련 경험 없음), `declined`(답변 중단)입니다. 비정상 JSON/상태 누락/모순은 실패로 처리합니다. no_story와 declined는 빈 title·summary와 빈 follow_up_question을 반환하며 저장 시 질문은 null로 바꿉니다. 안내 문장을 서재 본문으로 저장하지 않습니다.
 
 작성자 답변 API의 `organization_status`로 화면을 분기합니다. no_story에는 다시 녹음하기·글로 답하기·오늘은 건너뛰기를 제공합니다. declined는 중단을 존중하는 안내를 표시합니다. ready 초안은 작성자가 확인·수정한 후 제출합니다. 이미 no_story/declined로 판단된 답변은 제출할 수 없습니다. 기존 수동 제출 API의 미판정 답변 허용 정책은 유지합니다.
 
@@ -111,7 +131,7 @@ LLM v1.8은 `status`, `title`, `summary`, `follow_up_question`을 필수로 반�
 
 ## 이야기 대제목
 
-LLM v1.8은 본문과 별도로 `title` 하나를 생성합니다. 8~20자를 권장하고 서버는 최대 40자 및 단일 줄을 검사합니다. ready에는 비어 있지 않은 title과 summary가 필수이며 no_story/declined에는 둘 다 비어 있어야 합니다. 제목에 본문의 첫 부분을 자르거나 제목을 본문 앞에 반복하지 않도록 지시합니다.
+LLM v1.11은 본문과 별도로 `title` 하나를 생성합니다. 8~20자를 권장하고 서버는 최대 40자 및 단일 줄을 검사합니다. ready에는 비어 있지 않은 title과 summary가 필수이며 no_story/declined에는 둘 다 비어 있어야 합니다. 제목에 본문의 첫 부분을 자르거나 제목을 본문 앞에 반복하지 않도록 지시합니다.
 
 생성된 제목은 기존 Answer.title에 비공개 초안으로 보관하며, 작성자 화면의 요약 헤더에 표시합니다. 제출 시 명시한 제목 또는 생성된 제목을 사용합니다. 미생성 수동 답변은 일반 제목을 사용하며 본문 앞 40자를 자르지 않습니다. 재답변·원문 수정 시 이전 초안 제목은 초기화합니다. 이미 공개한 제목은 늦게 도착한 AI 결과로 덮어쓰지 않습니다. 기존 공개 기록은 자동 재작성하지 않습니다.
 
@@ -140,3 +160,24 @@ LLM v1.8은 본문과 별도로 `title` 하나를 생성합니다. 8~20자를 �
 작성자는 자기 원문·원음에 접근할 수 있습니다. 가족은 명시적으로 허용한 항목만 조회합니다. 원문 텍스트는 신규 `share_original` 선택에 따르며 기본 false입니다. 원음은 기존 `share_audio` 선택을 그대로 따릅니다. 기존 자료의 공유 범위는 자동 확대하지 않습니다.
 
 `PATCH /answers/{id}/sharing`에 `{"share_original":true}` 또는 `{"share_audio":true}`를 보냅니다. 두 항목을 함께 설정할 수도 있습니다. 공개된 본인 이야기만 변경할 수 있고, 가족 연결 종료 후 다시 공유를 켤 수 없습니다. 원음이 없는 이야기에서 원음 공유를 켜면 422입니다. 제출 요청에도 `share_original`을 선택적으로 지정할 수 있습니다. 원음은 기존 인증·Range 응답 경로를 재사용하며 토큰을 URL 쿼리에 넣지 않습니다.
+
+## 2026-11-23 복구와 기기 알림
+
+- `GET /answers/{id}/processing`은 현재 answer.revision의 작업만 반환합니다. 이전 revision의 실패를 새 답변 실패로 표시하지 않습니다.
+- `GET /answers/{id}/input-history`: 본인 답변의 이전 입력 최근 20개, revision 내림차순. 다른 사용자 404.
+- `POST /answers/{id}/input-history/{revision}/restore`: 본인의 미제출 답변만 허용. 현재 가족의 초안에서 새 revision으로 복구·재처리하고 교체 전 입력도 보존합니다. 기존 `/replace-input` 검사를 재사용합니다.
+- profile.reminder_time은 이 기기의 현지 시간으로 일일 로컬 알림에 사용합니다. 질문의 서비스 날짜는 계속 Asia/Seoul입니다. notifications_enabled는 새 소식 수신 및 기기 일일 예약 설정이며 서버가 원격 푸시를 보내는 의미는 아닙니다.
+
+## 2026-11-30 내 목소리와 합성 음성
+
+| API | 내용 |
+| --- | --- |
+| `GET /voice` | `{registered, consented_at, duration_seconds, engine, sample_seconds:{min,max}}` |
+| `POST /voice` | multipart `file` + `consent=true`. 본인 목소리 5~30초. 다시 등록하면 이전 합성 음성 삭제. 성공 201 |
+| `DELETE /voice` | 동의 철회. 샘플·합성 음성 삭제, 내 이야기의 `share_voice` 해제 |
+| `POST /library/{id}/speech` | 작성자만. 공개한 이야기의 합성을 요청. 202와 상태 반환 |
+| `GET /library/{id}/speech` | `{status, synthetic:true, duration_seconds, content_url}`. status는 `none·queued·running·ready·failed·stale`. 작성자에게만 `share_voice`, `error_code` 추가. 가족은 `share_voice`가 켜진 경우만 조회 가능(아니면 404) |
+| `GET /library/{id}/speech/content` | Bearer 인증 후 WAV. 응답 헤더 `X-Damso-Synthetic-Voice: true` |
+| `DELETE /library/{id}/speech` | 작성자만. 합성 음성 삭제와 공유 해제 |
+
+`PATCH /answers/{id}/sharing`에 `{"share_voice":true}`를 보낼 수 있습니다. 합성 음성이 없으면 422입니다. 이야기 조회 응답에는 `voice_shared`(가족 공유 여부 힌트)가, 작성자에게는 `share_voice`가 추가됩니다. 이야기 글이 바뀌면 기존 합성은 `stale`이 되어 재생되지 않습니다.

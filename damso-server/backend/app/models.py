@@ -14,8 +14,8 @@ def get_datetime_utc() -> datetime:
 
 
 # Shared properties
-class UserBase(SQLModel):
-    email: EmailStr = Field(unique=True, index=True, max_length=255)
+class UserFields(SQLModel):
+    password_enabled: bool = True
     is_active: bool = True
     is_superuser: bool = False
     full_name: str | None = Field(default=None, max_length=255)
@@ -26,8 +26,15 @@ class UserBase(SQLModel):
     summary_style: SummaryStyle = Field(default="auto", sa_type=String(24))
 
 
-# Properties to receive via API on creation
-class UserCreate(UserBase):
+class UserBase(UserFields):
+    email: EmailStr | None = Field(
+        default=None, unique=True, index=True, max_length=255
+    )
+
+
+# Email/password registration requires a real email; social profiles may omit it.
+class UserCreate(UserFields):
+    email: EmailStr = Field(max_length=255)
     password: str = Field(min_length=8, max_length=128)
 
 
@@ -84,43 +91,16 @@ class UsersPublic(SQLModel):
     count: int
 
 
-# Shared properties
-class ItemBase(SQLModel):
+# Keep the legacy table mapped for existing databases and Alembic schema checks.
+class Item(SQLModel, table=True):
     title: str = Field(min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=255)
-
-
-# Properties to receive on item creation
-class ItemCreate(ItemBase):
-    pass
-
-
-# Properties to receive on item update
-class ItemUpdate(SQLModel):
-    title: str | None = Field(default=None, min_length=1, max_length=255)
-    description: str | None = Field(default=None, max_length=255)
-
-
-# Database model, database table inferred from class name
-class Item(ItemBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     created_at: datetime | None = Field(default_factory=get_datetime_utc)
     owner_id: uuid.UUID = Field(
         foreign_key="user.id", nullable=False, ondelete="CASCADE"
     )
     owner: User | None = Relationship(back_populates="items")
-
-
-# Properties to return via API, id is always required
-class ItemPublic(ItemBase):
-    id: uuid.UUID
-    owner_id: uuid.UUID
-    created_at: datetime | None = None
-
-
-class ItemsPublic(SQLModel):
-    data: list[ItemPublic]
-    count: int
 
 
 # Generic message

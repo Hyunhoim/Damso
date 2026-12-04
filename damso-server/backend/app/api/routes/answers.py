@@ -14,6 +14,7 @@ from app.domain_models import (
     ProcessingJob,
     Question,
     StoryPhoto,
+    StorySpeech,
     now_utc,
 )
 from app.domain_schemas import (
@@ -36,6 +37,7 @@ from app.llm import provider_status
 from app.processing import ensure_jobs, retry_job
 from app.question_budget import extra_question_ids
 from app.rate_limit import enforce_limit
+from app.voice import speech_path
 
 router = APIRouter(prefix="/answers", tags=["answers"])
 
@@ -85,7 +87,9 @@ def create_answer(
 
 
 @router.get("/drafts")
-def drafts(session: SessionDep, current_user: CurrentUser, limit: int = 30) -> Any:
+def drafts(
+    session: SessionDep, current_user: CurrentUser, limit: int = 30, skip: int = 0
+) -> Any:
     items = session.exec(
         select(Answer)
         .where(
@@ -93,7 +97,8 @@ def drafts(session: SessionDep, current_user: CurrentUser, limit: int = 30) -> A
             Answer.status == "draft",
             col(Answer.skipped).is_(False),
         )
-        .order_by(col(Answer.updated_at).desc())
+        .order_by(col(Answer.updated_at).desc(), col(Answer.id).desc())
+        .offset(max(0, skip))
         .limit(min(100, max(1, limit)))
     ).all()
     return [answer_view(session, item, current_user) for item in items]
@@ -194,13 +199,17 @@ def update_sharing(
 ) -> Any:
     family = (
         active_family(session, current_user.id, lock=True)
-        if body.share_original or body.share_audio
+        if body.share_original or body.share_audio or body.share_voice
         else None
     )
     answer = owned_answer(session, answer_id, current_user)
     if answer.status != "submitted":
         raise HTTPException(409, "Publish the story before changing sharing")
-    if body.share_original is None and body.share_audio is None:
+    if (
+        body.share_original is None
+        and body.share_audio is None
+        and body.share_voice is None
+    ):
         raise HTTPException(422, "Choose the original text or audio sharing setting")
     if family and answer.family_id != family.id:
         raise HTTPException(409, "This story belongs to an ended connection")
@@ -210,6 +219,15 @@ def update_sharing(
         answer.share_original = body.share_original
     if body.share_audio is not None:
         answer.share_audio = body.share_audio
+    if (
+        body.share_voice
+        and not session.exec(
+            select(StorySpeech).where(StorySpeech.answer_id == answer.id)
+        ).first()
+    ):
+        raise HTTPException(422, "Create the voice reading before sharing it")
+    if body.share_voice is not None:
+        answer.share_voice = body.share_voice
     answer.updated_at = now_utc()
     session.add(answer)
     session.commit()
@@ -231,10 +249,15 @@ def delete_answer(
     photo_ids = session.exec(
         select(StoryPhoto.id).where(StoryPhoto.answer_id == answer.id)
     ).all()
+    speech_ids = session.exec(
+        select(StorySpeech.id).where(StorySpeech.answer_id == answer.id)
+    ).all()
     session.delete(answer)
     session.commit()
     for photo_id in photo_ids:
         (settings.STORAGE_ROOT / f"{photo_id}.jpg").unlink(missing_ok=True)
+    for speech_id in speech_ids:
+        speech_path(speech_id).unlink(missing_ok=True)
     return {"status": "deleted"}
 
 
@@ -247,7 +270,10 @@ def processing_status(
         "providers": provider_status(),
         "jobs": session.exec(
             select(ProcessingJob)
-            .where(ProcessingJob.answer_id == answer.id)
+            .where(
+                ProcessingJob.answer_id == answer.id,
+                ProcessingJob.revision == answer.revision,
+            )
             .order_by(col(ProcessingJob.created_at))
         ).all(),
     }
@@ -347,3 +373,40 @@ def skip_answer(
     session.add(answer)
     session.commit()
     return {"status": "skipped"}
+
+
+@router.get("/{answer_id}/input-history")
+def input_history(
+    answer_id: uuid.UUID, session: SessionDep, current_user: CurrentUser
+) -> Any:
+    answer = owned_answer(session, answer_id, current_user)
+    return session.exec(
+        select(AnswerInputRevision)
+        .where(AnswerInputRevision.answer_id == answer.id)
+        .order_by(col(AnswerInputRevision.revision).desc())
+        .limit(20)
+    ).all()
+
+
+@router.post("/{answer_id}/input-history/{revision}/restore")
+def restore_input(
+    answer_id: uuid.UUID, revision: int, session: SessionDep, current_user: CurrentUser
+) -> Any:
+    active_family(session, current_user.id, lock=True)
+    answer = owned_answer(session, answer_id, current_user)
+    previous = session.exec(
+        select(AnswerInputRevision).where(
+            AnswerInputRevision.answer_id == answer.id,
+            AnswerInputRevision.revision == revision,
+        )
+    ).first()
+    if not previous:
+        raise HTTPException(404, "Input history not found")
+    body = AnswerReplacement(text=previous.edited_text or previous.original_text)
+    if body.text is None:
+        body = (
+            AnswerReplacement(audio_id=previous.audio_id)
+            if previous.audio_id
+            else AnswerReplacement(text=previous.transcript)
+        )
+    return replace_input(answer_id, body, session, current_user)
