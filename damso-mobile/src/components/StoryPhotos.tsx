@@ -5,16 +5,16 @@ import { useBackend } from '../BackendState';
 import { Button, Copy } from './Ui';
 import { colors } from '../theme';
 
-export type Photo = { id: string; answer_id: string; width: number; height: number };
+export type Photo = { id: string; answer_id: string; width: number; height: number; created_at?: string };
 
-export function PrivatePhoto({ photo, full = false }: { photo: Photo; full?: boolean }) {
+export function PrivatePhoto({ photo, full = false, albumPage = false }: { photo: Photo; full?: boolean; albumPage?: boolean }) {
   const backend = useBackend(); const [uri, setUri] = useState(''); const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true; setUri(''); setFailed(false);
     void backend.readPhoto(photo.id).then(value => { if (active) setUri(value); }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [photo.id, backend.profile?.id, backend.family?.family_id, backend.readPhoto]);
-  return <View style={full ? styles.fullImage : styles.photo}>{uri ? <Image accessibilityLabel="이야기에 남긴 사진" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode={full ? 'contain' : 'cover'} /> : failed ? <Copy>사진을 불러오지 못했어요.</Copy> : <ActivityIndicator color={colors.green} accessibilityLabel="사진을 불러오는 중" />}</View>;
+  return <View style={full ? styles.fullImage : [styles.photo, albumPage && styles.print]}>{uri ? <Image accessibilityLabel="이야기에 남긴 사진" source={{ uri }} style={StyleSheet.absoluteFill} resizeMode={full || albumPage ? 'contain' : 'cover'} /> : failed ? <Copy>사진을 불러오지 못했어요.</Copy> : <ActivityIndicator color={colors.green} accessibilityLabel="사진을 불러오는 중" />}</View>;
 }
 
 export function PhotoViewer({ photo, onClose }: { photo: Photo | null; onClose: () => void }) {
@@ -60,6 +60,7 @@ const styles = StyleSheet.create({
   section: { gap: 14, paddingVertical: 24, borderTopWidth: 1, borderTopColor: colors.line }, hint: { fontSize: 16, color: colors.muted },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }, cell: { width: '47%', minHeight: 120 },
   photo: { width: '100%', aspectRatio: 1, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center' },
+  print: { aspectRatio: 1.58, borderRadius: 1 },
   fullImage: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center' }, viewer: { flex: 1, padding: 24, paddingTop: 50, paddingBottom: 40, backgroundColor: colors.surface, gap: 20 },
   error: { color: colors.error, fontSize: 16 },
 });

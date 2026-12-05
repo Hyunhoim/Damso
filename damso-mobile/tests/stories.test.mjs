@@ -14,8 +14,11 @@ test('local stories retain the original answer and use Korean calendar dates', (
   assert.throws(() => makeStory('a'.repeat(2001), 'parent'));
   assert.throws(() => makeStory('기억', 'unknown'));
 });
-test('only the two known 3D bridge events are accepted', () => {
+test('only known 3D bridge events are accepted', () => {
   assert.equal(parseRoomMessage('{"type":"damso-room-ready"}'), 'ready');
   assert.equal(parseRoomMessage({ type: 'damso-room-error' }), 'error');
+  assert.equal(parseRoomMessage({ type: 'damso-open-library' }), 'library');
+  assert.equal(parseRoomMessage({ type: 'damso-open-album' }), 'album');
+  assert.equal(parseRoomMessage({ type: 'damso-close-panel' }), 'close');
   for (const value of ['not JSON', '{}', 'null', { type: 'run-command' }, null, 12]) assert.equal(parseRoomMessage(value), null);
 });
