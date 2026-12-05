@@ -7,6 +7,7 @@ import { useBackend } from '../BackendState';
 import { ApiError } from '../api/client';
 import { Button, Copy, Icon } from '../components/Ui';
 import { colors, fonts } from '../theme';
+import { filePart } from '../api/uploadPart';
 
 type Voice = { registered: boolean; consented_at: string | null; duration_seconds: number | null; engine: 'configured' | 'not_configured'; sample_script: string; sample_seconds: { min: number; max: number } };
 
@@ -42,8 +43,7 @@ export default function VoiceSettings() {
     setBusy(true); setError(''); setNotice('');
     try {
       const form = new FormData();
-      if (Platform.OS === 'web') { const blob = await (await fetch(recordingUri)).blob(); form.append('file', blob, 'voice.webm'); }
-      else form.append('file', { uri: recordingUri, name: 'voice.m4a', type: 'audio/mp4' } as unknown as Blob);
+      form.append('file', await filePart(recordingUri), Platform.OS === 'web' ? 'voice.webm' : 'voice.m4a');
       form.append('consent', 'true');
       setVoice(await backend.api<Voice>('/voice', form));
       setRecordingUri(''); setConsent(false); setNotice('내 목소리를 등록했어요. 서재의 내 이야기에서 목소리로 만들 수 있어요.');
