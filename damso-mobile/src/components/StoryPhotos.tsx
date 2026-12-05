@@ -1,5 +1,6 @@
+import { fileUploadForm } from '../api/upload';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useBackend } from '../BackendState';
 import { Button, Copy } from './Ui';
@@ -38,9 +39,7 @@ export function StoryPhotos({ answerId, canUpload }: { answerId: string; canUplo
       if (result.canceled) return;
       const asset = result.assets[0];
       if (asset.fileSize && asset.fileSize > 10 * 1024 * 1024) throw new Error('10MB 이하 사진을 선택해주세요.');
-      const form = new FormData();
-      if (Platform.OS === 'web') form.append('file', asset.file || await (await fetch(asset.uri)).blob(), asset.fileName || 'photo.jpg');
-      else form.append('file', { uri: asset.uri, name: asset.fileName || 'photo.jpg', type: asset.mimeType || 'image/jpeg' } as unknown as Blob);
+      const form = await fileUploadForm(asset.uri, asset.fileName || 'photo.jpg', asset.file);
       const photo = await backend.api<Photo>(`/library/${answerId}/photos`, form);
       setPhotos(items => [...items, photo]);
     } catch (e) { setError(e instanceof Error ? e.message : '사진을 등록하지 못했어요. JPEG·PNG·WebP 사진으로 다시 시도해주세요.'); }

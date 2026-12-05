@@ -1,5 +1,6 @@
+import { fileUploadForm } from '../../api/upload';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { AppState, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -82,9 +83,7 @@ export default function Home() {
       let body: { text?: string; audio_id?: string } = { text: answer.trim() };
       if (voice) {
         if (!recordingUri) throw new Error('먼저 녹음을 마쳐주세요.');
-        const form = new FormData();
-        if (Platform.OS === 'web') { const blob = await (await fetch(recordingUri)).blob(); form.append('file', blob, 'recording.webm'); }
-        else form.append('file', { uri: recordingUri, name: 'recording.m4a', type: 'audio/mp4' } as unknown as Blob);
+        const form = await fileUploadForm(recordingUri, 'recording.webm');
         const asset = await backend.api<{ id: string }>('/audio', form); if (!valid(version)) return; body = { audio_id: asset.id };
       }
       const previous = draft?.question_id === question.id ? draft.id : question.answer_id;
