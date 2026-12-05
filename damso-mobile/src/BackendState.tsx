@@ -30,7 +30,9 @@ type Backend = {
   updateFamilyLabel: (label: ParentLabel) => Promise<void>; disconnect: () => Promise<void>; clearSession: () => Promise<void>;
 };
 const Context = createContext<Backend | null>(null);
-const base = (process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '') + '/api/v1';
+// Android Emulator forwards 10.0.2.2 to the development computer's loopback interface.
+const localApiOrigin = Platform.OS === 'android' ? 'http://10.0.2.2:8000' : 'http://127.0.0.1:8000';
+const base = (process.env.EXPO_PUBLIC_API_URL || localApiOrigin).replace(/\/$/, '') + '/api/v1';
 const sessionKey = 'damso.refresh.v1';
 const storage = {
   read: async () => Platform.OS === 'web' ? sessionStorage.getItem(sessionKey) : SecureStore.getItemAsync(sessionKey),

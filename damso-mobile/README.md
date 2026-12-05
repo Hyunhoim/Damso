@@ -21,7 +21,7 @@ Expo SDK 58 / React Native 0.88.1 / React 19.3 / TypeScript. 같은 화면을 Re
 
 기존 포트의 프로세스를 강제로 종료하지 않습니다. 수동 실행은 `damso-mobile`에서 `npm run web`, `damso-library`에서 `npm run web:dev`입니다. 처음 설치할 때는 각 폴더에서 `npm ci`를 실행합니다.
 
-`EXPO_PUBLIC_API_URL` 기본값은 `http://127.0.0.1:8000`입니다. 실물 휴대폰에서는 개발 PC의 LAN 주소 또는 배포한 HTTPS API 주소를 지정하고 서버의 허용 origin과 바인딩도 맞춰야 합니다. AI 키와 DB 비밀번호는 Expo 공개 환경변수에 넣지 않습니다.
+`EXPO_PUBLIC_API_URL`을 생략하면 Android 에뮬레이터는 `http://10.0.2.2:8000`, iOS 시뮬레이터와 웹은 `http://127.0.0.1:8000`을 사용합니다. 실물 휴대폰에서는 개발 PC의 LAN 주소 또는 배포한 HTTPS API 주소를 지정하고 서버의 허용 origin과 바인딩도 맞춰야 합니다. AI 키와 DB 비밀번호는 Expo 공개 환경변수에 넣지 않습니다.
 
 ### Windows Android 에뮬레이터
 
