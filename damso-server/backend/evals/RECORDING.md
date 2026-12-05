@@ -37,4 +37,4 @@ cd damso-server/backend
 .venv/bin/python scripts/evaluate-stt.py
 ```
 
-결과는 `data/eval/reports/`에 표와 원본 수치로 저장됩니다. CLOVA Speech는 `data/integrations/clova-speech.json`에 키가 있을 때만 비교 대상에 들어갑니다(건당 과금).
+결과는 `data/eval/reports/`에 표와 원본 수치로 저장됩니다. CLOVA Speech 키가 등록돼 있어야 하고, 녹음 1건마다 과금됩니다.

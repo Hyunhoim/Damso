@@ -1,11 +1,11 @@
-"""Compare speech-to-text candidates on recorded sentences with known text.
+"""Measure CLOVA Speech on recorded sentences with known text.
 
 Recordings: data/eval/stt/<speaker>/<sentence id>.<ext>  (see evals/RECORDING.md)
 Reports:    data/eval/reports/<time>-stt.{json,md}
 
-Local Whisper candidates are free. CLOVA Speech is billed per call and runs only
-with --clova and a key file. Speaker folders starting with "synthetic" or "clone"
-are reported separately and never count toward the headline numbers.
+Uses the server's own CLOVA Speech provider and key file, so every clip is a
+billed call. Speaker folders starting with "synthetic" or "clone" are reported
+separately and never count toward the headline numbers.
 """
 # ruff: noqa: T201
 
@@ -20,27 +20,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
-from app.core.config import settings
-from app.speech import TRANSCRIBE_OPTIONS, wav_for_speech
+from app.speech import configured_provider, wav_for_speech
 
 BACKEND = Path(__file__).resolve().parents[1]
 SENTENCES = json.loads((BACKEND / "evals/stt_sentences.json").read_text("utf-8"))
 RECORDINGS = BACKEND / "data/eval/stt"
 REPORTS = BACKEND / "data/eval/reports"
-CLOVA_KEY = BACKEND / "data/integrations/clova-speech.json"
 AUDIO = {".m4a", ".wav", ".mp3", ".webm", ".ogg", ".flac", ".mp4", ".aac"}
-
-# The server's live settings, the plain settings they replaced, and other sizes.
-BASIC = {"beam_size": 5, "vad_filter": True, "condition_on_previous_text": False}
-WHISPER: dict[str, tuple[str, dict[str, Any]]] = {
-    "turbo-current": ("large-v3-turbo", TRANSCRIBE_OPTIONS),
-    "turbo-basic": ("large-v3-turbo", BASIC),
-    "large-v3": ("large-v3", TRANSCRIBE_OPTIONS),
-    "small": ("small", TRANSCRIBE_OPTIONS),
-}
-# Endings Whisper tends to invent over silence; checked only when absent from the text.
+NAME = "clova-speech"
+# Closing phrases a recognizer may add over trailing silence; counted only when
+# the reference sentence does not contain them.
 INVENTED = ["감사합니다", "시청해주셔서", "구독", "다음영상", "뉴스", "고맙습니다"]
 
 
@@ -69,61 +58,9 @@ def align(reference: str, heard: str) -> tuple[int, int]:
     return table[rows - 1][cols - 1], trailing
 
 
-def samples_of(path: Path) -> tuple[np.ndarray, bytes, float]:
-    recording = wav_for_speech(path)
-    with wave.open(io.BytesIO(recording)) as source:
-        frames = source.readframes(source.getnframes())
-        seconds = source.getnframes() / source.getframerate()
-    return (
-        np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0,
-        recording,
-        seconds,
-    )
-
-
-class Whisper:
-    def __init__(self, model: str, options: dict[str, Any], download: bool) -> None:
-        from faster_whisper import WhisperModel
-
-        self.options = options
-        self.model = WhisperModel(
-            model,
-            device="cpu",
-            compute_type="int8",
-            download_root=str(settings.WHISPER_MODEL_DIR),
-            local_files_only=not download,
-        )
-
-    def transcribe(self, samples: np.ndarray, _recording: bytes) -> str:
-        segments, _ = self.model.transcribe(samples, language="ko", **self.options)
-        return " ".join(s.text.strip() for s in segments).strip()
-
-
-class Clova:
-    def __init__(self) -> None:
-        self.config = json.loads(CLOVA_KEY.read_text("utf-8"))
-
-    def transcribe(self, _samples: np.ndarray, recording: bytes) -> str:
-        import httpx
-
-        params = {
-            "language": "ko-KR",
-            "completion": "sync",
-            "fullText": True,
-            "wordAlignment": False,
-            "diarization": {"enable": False},
-            "resultToObs": False,
-        }
-        response = httpx.post(
-            self.config["invoke_url"].rstrip("/") + "/recognizer/upload",
-            headers={"X-CLOVASPEECH-API-KEY": self.config["secret_key"]},
-            data={"params": json.dumps(params)},
-            files={"media": ("recording.wav", recording, "audio/wav")},
-            timeout=120,
-            follow_redirects=False,
-        )
-        response.raise_for_status()
-        return str(response.json().get("text", "")).strip()
+def seconds_of(path: Path) -> float:
+    with wave.open(io.BytesIO(wav_for_speech(path))) as source:
+        return source.getnframes() / source.getframerate()
 
 
 def make_synthetic(voice: str) -> None:
@@ -190,10 +127,7 @@ def make_clone(reference: Path, reference_text: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--candidates", default="turbo-current,turbo-basic,small")
-    parser.add_argument("--speakers", default="")
-    parser.add_argument("--clova", action="store_true", help="billed per call")
-    parser.add_argument("--download", action="store_true", help="fetch missing models")
+    parser.add_argument("--speakers", default="", help="comma-separated folders")
     parser.add_argument("--make-synthetic", metavar="VOICE", help="e.g. Yuna (macOS)")
     parser.add_argument("--make-clone", metavar="AUDIO", help="voice sample to clone")
     parser.add_argument("--clone-text", default="", help="what the sample says")
@@ -218,63 +152,44 @@ def main() -> None:
                 clips.append((folder.name, references[file.stem], file))
     if not clips:
         raise SystemExit(f"No recordings under {RECORDINGS}. See evals/RECORDING.md.")
+    engine = configured_provider()
+    if engine is None:
+        raise SystemExit(
+            "CLOVA Speech key missing: register it at http://127.0.0.1:8000/dev/llm"
+        )
+    print(f"{len(clips)} clips; each is a billed CLOVA Speech call.")
 
-    names = [n for n in args.candidates.split(",") if n]
-    if args.clova:
-        if not CLOVA_KEY.is_file():
-            raise SystemExit(f"--clova needs {CLOVA_KEY} (secret_key, invoke_url).")
-        names.append("clova-speech")
     rows: list[dict[str, Any]] = []
-    for name in names:
+    for speaker, item, file in clips:
+        seconds = seconds_of(file)
+        started = time.monotonic()
         try:
-            engine: Any = (
-                Clova()
-                if name == "clova-speech"
-                else Whisper(*WHISPER[name], args.download)
-            )
-        except KeyError:
-            raise SystemExit(
-                f"Unknown candidate {name}; choose {list(WHISPER)}"
-            ) from None
+            heard = engine.transcribe(file, language="ko")
         except Exception as exc:
-            print(
-                f"Skipping {name}: {type(exc).__name__} (model missing? use --download)"
-            )
-            continue
-        for speaker, item, file in clips:
-            samples, recording, seconds = samples_of(file)
-            started = time.monotonic()
-            try:
-                heard = engine.transcribe(samples, recording)
-            except Exception as exc:
-                heard, failed = "", type(exc).__name__
-            else:
-                failed = None
-            took = time.monotonic() - started
-            reference, hypothesis = normalize(item["text"]), normalize(heard)
-            distance, trailing = align(reference, hypothesis)
-            invented = [
-                w for w in INVENTED if w in hypothesis[-12:] and w not in reference
-            ]
-            rows.append(
-                {
-                    "candidate": name,
-                    "speaker": speaker,
-                    "sentence": item["id"],
-                    "focus": item["focus"],
-                    "reference": item["text"],
-                    "heard": heard,
-                    "cer": round(distance / max(1, len(reference)), 4),
-                    "trailing_added": trailing,
-                    "invented_ending": bool(invented) or trailing >= 4,
-                    "seconds": round(took, 2),
-                    "audio_seconds": round(seconds, 2),
-                    "error": failed,
-                }
-            )
-            print(
-                f"{name:14} {speaker:16} {item['id']} CER {rows[-1]['cer']:.1%} {heard}"
-            )
+            heard, failed = "", getattr(exc, "code", type(exc).__name__)
+        else:
+            failed = None
+        took = time.monotonic() - started
+        reference, hypothesis = normalize(item["text"]), normalize(heard)
+        distance, trailing = align(reference, hypothesis)
+        invented = [w for w in INVENTED if w in hypothesis[-12:] and w not in reference]
+        rows.append(
+            {
+                "candidate": NAME,
+                "speaker": speaker,
+                "sentence": item["id"],
+                "focus": item["focus"],
+                "reference": item["text"],
+                "heard": heard,
+                "cer": round(distance / max(1, len(reference)), 4),
+                "trailing_added": trailing,
+                "invented_ending": bool(invented) or trailing >= 4,
+                "seconds": round(took, 2),
+                "audio_seconds": round(seconds, 2),
+                "error": failed,
+            }
+        )
+        print(f"{speaker:16} {item['id']} CER {rows[-1]['cer']:.1%} {heard}")
 
     def summary(selected: list[dict[str, Any]]) -> dict[str, Any] | None:
         if not selected:
@@ -295,17 +210,9 @@ def main() -> None:
     def synthetic(row: dict[str, Any]) -> bool:
         return row["speaker"].startswith(("synthetic", "clone"))
 
-    done = [n for n in names if any(r["candidate"] == n for r in rows)]
     table = {
-        name: {
-            "real": summary(
-                [r for r in rows if r["candidate"] == name and not synthetic(r)]
-            ),
-            "synthetic": summary(
-                [r for r in rows if r["candidate"] == name and synthetic(r)]
-            ),
-        }
-        for name in done
+        "real": summary([r for r in rows if not synthetic(r)]),
+        "synthetic": summary([r for r in rows if synthetic(r)]),
     }
     REPORTS.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
@@ -317,37 +224,33 @@ def main() -> None:
         ),
         encoding="utf-8",
     )
-    lines = [f"# STT 비교 ({stamp})", ""]
+    lines = [f"# CLOVA Speech 받아쓰기 평가 ({stamp})", ""]
     for kind, label in (
         ("real", "실제 녹음"),
         ("synthetic", "합성·복제 음성 (참고용)"),
     ):
-        if not any(table[n][kind] for n in done):
+        s = table[kind]
+        if not s:
             continue
         lines += [
             f"## {label}",
             "",
-            "| 후보 | 건수 | 평균 글자 오류율 | 중앙값 | 완전 일치 | 지어낸 끝말 | 실패 | 음성 1초당 처리(초) |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            "| 건수 | 평균 글자 오류율 | 중앙값 | 완전 일치 | 지어낸 끝말 | 실패 | 음성 1초당 처리(초) |",
+            "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            f"| {s['clips']} | {s['mean_cer']:.1%} | {s['median_cer']:.1%} | "
+            f"{s['exact']} | {s['invented_endings']} | {s['errors']} | {s['seconds_per_audio_second']} |",
+            "",
         ]
-        for name in done:
-            s = table[name][kind]
-            if s:
-                lines.append(
-                    f"| {name} | {s['clips']} | {s['mean_cer']:.1%} | {s['median_cer']:.1%} | "
-                    f"{s['exact']} | {s['invented_endings']} | {s['errors']} | {s['seconds_per_audio_second']} |"
-                )
-        lines.append("")
     lines += [
         "## 틀린 문장",
         "",
-        "| 후보 | 화자 | 문장 | 초점 | 오류율 | 정답 | 들린 문장 |",
-        "| --- | --- | --- | --- | ---: | --- | --- |",
+        "| 화자 | 문장 | 초점 | 오류율 | 정답 | 들린 문장 |",
+        "| --- | --- | --- | ---: | --- | --- |",
     ]
-    for r in sorted(rows, key=lambda r: (-r["cer"], r["candidate"])):
+    for r in sorted(rows, key=lambda r: -r["cer"]):
         if r["cer"] > 0 or r["invented_ending"]:
             lines.append(
-                f"| {r['candidate']} | {r['speaker']} | {r['sentence']} | {r['focus']} | "
+                f"| {r['speaker']} | {r['sentence']} | {r['focus']} | "
                 f"{r['cer']:.1%} | {r['reference']} | {r['heard'] or r['error']} |"
             )
     (REPORTS / f"{stamp}-stt.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
