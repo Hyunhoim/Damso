@@ -1195,7 +1195,12 @@ function App() {
     setSceneReady(true)
     if (EMBEDDED) notifyEmbed('damso-room-ready')
   }, [])
-  const closeFocus = useCallback(() => setFocus(null), [])
+  const closeFocus = useCallback(() => {
+    setFocus(null)
+    // Otherwise reopening the same target matches the stale settled focus, the
+    // canvas drops to on-demand rendering at once and the camera move never runs.
+    setSettledFocus(null)
+  }, [])
   useEffect(() => {
     const handleParent = (event: MessageEvent) => {
       if (!document.referrer || event.source !== window.parent) return
