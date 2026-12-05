@@ -13,7 +13,6 @@ commands = [
     ["-m", "alembic", "upgrade", "head"],
     ["-m", "app.initial_data"],
     ["-m", "app.seed_questions"],
-    ["scripts/prepare-whisper.py"],
     ["scripts/prepare-tts.py"],
     [
         "-m",

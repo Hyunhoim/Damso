@@ -1,4 +1,4 @@
-"""Local Whisper -> Claude worker, then queued voice readings (OmniVoice)."""
+"""CLOVA Speech -> HCX-007 worker, then queued voice readings (OmniVoice)."""
 
 import argparse
 import logging
@@ -32,8 +32,8 @@ def main() -> None:
         current = (bool(speech), bool(provider), bool(voice))
         if current != last_configured:
             logger.info(
-                "Whisper %s; Claude %s; voice cloning %s",
-                "ready" if speech else "waiting for model download",
+                "CLOVA Speech %s; HCX-007 %s; voice cloning %s",
+                "configured" if speech else "waiting for API settings",
                 "configured" if provider else "waiting for API key",
                 "ready" if voice else "not installed or model missing",
             )
@@ -41,7 +41,7 @@ def main() -> None:
         try:
             # Answers come first; a reading can take minutes on this machine.
             processed = process_one(stt=speech, llm=provider) or process_speech_one(
-                tts=voice, stt=speech
+                tts=voice
             )
         except SQLAlchemyError:
             # Avoid emitting SQL parameters, originals, or provider credentials.

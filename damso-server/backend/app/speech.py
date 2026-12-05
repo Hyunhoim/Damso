@@ -1,65 +1,88 @@
-"""Local Whisper (faster-whisper) adapter; recordings never leave this server."""
+"""CLOVA Speech long-form upload adapter; credentials never enter model prompts."""
 
 import io
-import threading
+import json
+import logging
+import os
+import re
+import secrets
 import time
 import wave
 from pathlib import Path
-from typing import Any
 
 import av
-import numpy as np
+import httpx
+from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
 
 from app.core.config import settings
 from app.llm import ProviderError
 
-MODEL_LABEL = f"Whisper · {settings.WHISPER_MODEL} (로컬)"
-_LOCK = threading.Lock()
-_MODEL: Any = None
-_READY = False
+INVOKE_URL_PATTERN = (
+    r"https://clovaspeech-gw\.ncloud\.com/external/v1/[0-9]+/[A-Za-z0-9_-]{8,256}"
+)
 
 
-def available() -> bool:
-    """True once the configured model is on disk; never downloads."""
-    global _READY
-    if _READY:
+class _HideSpeechURL(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if "clovaspeech-gw.ncloud.com" in record.getMessage():
+            record.msg = "CLOVA Speech HTTP request completed (private URL omitted)"
+            record.args = ()
         return True
+
+
+# HTTPX INFO logs normally include the URL, whose path contains the Invoke Key.
+logging.getLogger("httpx").addFilter(_HideSpeechURL())
+
+
+class SpeechCredential(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    secret_key: SecretStr
+    invoke_url: SecretStr
+
+    @field_validator("invoke_url")
+    @classmethod
+    def official_url(cls, value: SecretStr) -> SecretStr:
+        text = value.get_secret_value().strip().rstrip("/")
+        if not re.fullmatch(INVOKE_URL_PATTERN, text):
+            raise ValueError("Use the official long-form domain Invoke URL")
+        return SecretStr(text)
+
+    @field_validator("secret_key")
+    @classmethod
+    def key_format(cls, value: SecretStr) -> SecretStr:
+        text = value.get_secret_value()
+        if not 16 <= len(text) <= 512 or not all(33 <= ord(c) <= 126 for c in text):
+            raise ValueError("Invalid Speech secret key")
+        return value
+
+
+def credential() -> SpeechCredential | None:
     try:
-        from faster_whisper import download_model
-
-        download_model(
-            settings.WHISPER_MODEL,
-            cache_dir=str(settings.WHISPER_MODEL_DIR),
-            local_files_only=True,
-        )
-    except Exception:
-        return False
-    _READY = True
-    return True
+        raw = settings.CLOVA_SPEECH_CONFIG_FILE.read_bytes()
+        if len(raw) > 4096:
+            return None
+        return SpeechCredential.model_validate_json(raw)
+    except OSError, ValueError:
+        return None
 
 
-def download() -> None:
-    """Fetch the model once (network). Called by scripts/prepare-whisper.py."""
-    from faster_whisper import download_model
-
-    settings.WHISPER_MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    download_model(settings.WHISPER_MODEL, cache_dir=str(settings.WHISPER_MODEL_DIR))
-
-
-def load_model() -> Any:
-    global _MODEL
-    with _LOCK:
-        if _MODEL is None:
-            from faster_whisper import WhisperModel
-
-            _MODEL = WhisperModel(
-                settings.WHISPER_MODEL,
-                device="cpu",
-                compute_type="int8",
-                download_root=str(settings.WHISPER_MODEL_DIR),
-                local_files_only=True,
+def save_credential(value: SpeechCredential) -> None:
+    target = settings.CLOVA_SPEECH_CONFIG_FILE
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    staged = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "secret_key": value.secret_key.get_secret_value(),
+                    "invoke_url": value.invoke_url.get_secret_value(),
+                },
+                handle,
             )
-        return _MODEL
+        staged.replace(target)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def wav_for_speech(
@@ -109,47 +132,79 @@ def wav_for_speech(
     return content.getvalue()
 
 
-class WhisperProvider:
-    def __init__(self, *, model: Any = None) -> None:
-        # Tests inject a stub; the worker loads the real model on first use.
-        self.model = model
+class ClovaSpeechProvider:
+    def __init__(
+        self, config: SpeechCredential, *, transport: httpx.BaseTransport | None = None
+    ) -> None:
+        self.config = config
+        self.transport = transport
 
     def transcribe(self, audio: Path, *, language: str) -> str:
         if language not in {"ko", "ko-KR"}:
             raise ProviderError("INVALID_INPUT")
         recording = wav_for_speech(audio)
-        with wave.open(io.BytesIO(recording)) as source:
-            pcm = source.readframes(source.getnframes())
-        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        params = {
+            "language": "ko-KR",
+            "completion": "sync",
+            "fullText": True,
+            "wordAlignment": False,
+            "diarization": {"enable": False},
+            "sed": {"enable": False},
+            "resultToObs": False,
+        }
         try:
-            model = self.model or load_model()
-        except Exception:
+            with httpx.Client(
+                timeout=httpx.Timeout(120, connect=10, write=15, pool=5),
+                follow_redirects=False,
+                trust_env=False,
+                transport=self.transport,
+            ) as client:
+                started = time.monotonic()
+                with client.stream(
+                    "POST",
+                    self.config.invoke_url.get_secret_value() + "/recognizer/upload",
+                    headers={
+                        "X-CLOVASPEECH-API-KEY": self.config.secret_key.get_secret_value(),
+                        "Accept": "application/json",
+                    },
+                    data={"params": json.dumps(params)},
+                    files={"media": ("recording.wav", recording, "audio/wav")},
+                ) as response:
+                    if response.status_code != 200:
+                        raise ProviderError(
+                            {
+                                401: "AUTH_FAILED",
+                                403: "ACCESS_DENIED",
+                                429: "RATE_LIMITED",
+                            }.get(
+                                response.status_code,
+                                "PROVIDER_UNAVAILABLE"
+                                if response.status_code >= 500
+                                else "REQUEST_REJECTED",
+                            )
+                        )
+                    raw = bytearray()
+                    for chunk in response.iter_bytes():
+                        raw.extend(chunk)
+                        if len(raw) > 1024 * 1024 or time.monotonic() - started > 135:
+                            raise ProviderError("RESPONSE_LIMIT")
+                    data = json.loads(raw)
+            if data.get("result") != "COMPLETED":
+                raise ProviderError("INCOMPLETE_OUTPUT")
+            text = data["text"]
+            if not isinstance(text, str) or len(text) > 20000:
+                raise ProviderError("INVALID_PROVIDER_OUTPUT")
+            if not text.strip():
+                raise ProviderError("NO_SPEECH")
+            return text.strip()
+        except httpx.TimeoutException:
+            raise ProviderError("PROVIDER_TIMEOUT") from None
+        except httpx.HTTPError:
             raise ProviderError("PROVIDER_UNAVAILABLE") from None
-        started = time.monotonic()
-        try:
-            segments, _ = model.transcribe(
-                samples,
-                language="ko",
-                beam_size=5,
-                vad_filter=True,
-                condition_on_previous_text=False,
-            )
-            parts = []
-            for segment in segments:
-                if time.monotonic() - started > settings.WHISPER_TIMEOUT_SECONDS:
-                    raise ProviderError("PROVIDER_TIMEOUT")
-                parts.append(segment.text.strip())
-        except ProviderError:
-            raise
-        except Exception:
-            raise ProviderError("PROVIDER_FAILED") from None
-        text = " ".join(part for part in parts if part).strip()
-        if not text:
-            raise ProviderError("NO_SPEECH")
-        if len(text) > 20000:
-            raise ProviderError("INVALID_PROVIDER_OUTPUT")
-        return text
+        except ValueError, KeyError, TypeError, AttributeError:
+            raise ProviderError("INVALID_PROVIDER_OUTPUT") from None
 
 
-def configured_provider() -> WhisperProvider | None:
-    return WhisperProvider() if available() else None
+def configured_provider() -> ClovaSpeechProvider | None:
+    config = credential()
+    return ClovaSpeechProvider(config) if config else None

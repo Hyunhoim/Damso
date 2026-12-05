@@ -42,7 +42,7 @@ start() {
   else launch library "$ROOT/damso-library" node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5174 --strictPort; fi
   if listening 8081; then echo "8081 포트 사용 중: 기존 앱 미리보기를 그대로 둡니다."
   else launch app "$ROOT/damso-mobile" node node_modules/expo/bin/cli start --web --localhost --port 8081; fi
-  echo "켜는 중입니다. 처음 실행은 Whisper 모델을 내려받느라 몇 분 걸릴 수 있어요."
+  echo "서버와 앱 미리보기를 켜는 중입니다."
   wait_for 8000 600 || { echo "서버가 뜨지 않았습니다. 로그: $RUN/server.log"; exit 1; }
   wait_for 5174 60 || echo "3D 서재가 뜨지 않았습니다. 로그: $RUN/library.log"
   wait_for 8081 120 || echo "앱 미리보기가 뜨지 않았습니다. 로그: $RUN/app.log"

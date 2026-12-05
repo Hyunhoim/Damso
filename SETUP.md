@@ -1,22 +1,19 @@
 # 담소 개발 환경 만들기
 
-저장소를 받은 뒤 내 컴퓨터에서 서버·앱·3D 서재를 켜는 방법입니다. 2026-11-30 기준이며 macOS(Apple Silicon)에서 확인했습니다. Windows 절차는 이전 문서를 옮긴 것으로, LLM·STT 교체 이후에는 다시 확인하지 못했습니다.
+저장소를 받은 뒤 내 컴퓨터에서 서버·앱·3D 서재를 켜는 방법입니다. macOS/Linux와 Windows의 실행 명령을 아래에 정리했습니다.
 
 ## 한눈에 보기
 
 | 구성 | 기술 | 키 필요 |
 | --- | --- | --- |
-| 요약·꼬리질문 | Claude (`claude-opus-5-5`) | **Anthropic API 키** (각자 등록) |
-| 음성 → 글 | Whisper `large-v3-turbo`, 내 컴퓨터에서 실행 | 없음 |
+| 요약·꼬리질문 | HyperCLOVA X HCX-007 | CLOVA Studio API 키 |
+| 음성 → 글 | CLOVA Speech 장문 인식 | Secret Key와 Invoke URL |
 | 목소리 합성 | OmniVoice, 내 컴퓨터에서 실행 (선택 설치) | 없음 |
 | 서버·DB | FastAPI, PostgreSQL 18 | 없음 (로컬 비밀값 자동 생성) |
 
 ## API 키는 저장소에 넣지 않습니다
 
-- 키를 Git에 올리면 저장소를 볼 수 있는 누구나 그 키로 과금을 일으킬 수 있고, 공개 저장소라면 몇 분 안에 자동 수집됩니다. Anthropic도 유출된 키를 감지하면 정지시킵니다.
-- 그래서 키는 각자 컴퓨터의 `damso-server/backend/data/integrations/anthropic.json`에만 저장하고, 이 폴더는 `.gitignore`로 제외돼 있습니다.
-- 팀이 키 하나를 같이 쓴다면 비밀번호 관리자나 1:1 메시지로 전달하고, 받은 사람이 아래 3단계 화면에 붙여넣습니다. 채팅방·이슈·커밋에는 적지 않습니다.
-- 가능하면 [Anthropic Console](https://console.anthropic.com/)에서 사람마다 키를 따로 발급하세요. 한 사람의 키만 폐기할 수 있고 사용량도 따로 보입니다.
+CLOVA Studio 키와 CLOVA Speech 설정은 로컬 설정 화면에서 등록합니다. 등록 값은 Git에서 제외된 `damso-server/backend/data/integrations/`에 저장됩니다.
 
 ## macOS / Linux
 
@@ -34,9 +31,9 @@ scripts/setup.sh
 scripts/damso.sh start
 ```
 
-1. `setup.sh`가 서버·앱·3D 서재의 의존성을 설치하고, 마지막에 Anthropic API 키를 한 번 물어봅니다. 붙여넣으면 내 컴퓨터에만 저장되고, Enter로 건너뛰면 3단계에서 등록할 수 있습니다. 목소리 합성까지 쓰려면 `scripts/setup.sh --with-voice`로 실행합니다.
-2. `damso.sh start`가 DB를 만들고 서버(8000)·앱 미리보기(8081)·3D 서재(5174)를 켭니다. 처음에는 Whisper 모델(약 1.6GB)을 내려받습니다.
-3. 설치 때 키를 넣지 않았다면 <http://127.0.0.1:8000/dev/llm>에서 등록합니다. 이 화면에서 등록하면 예시 7건이 바로 호출되어 사용량이 발생합니다.
+1. `setup.sh`가 서버·앱·3D 서재의 의존성을 설치합니다. 목소리 합성도 쓰려면 `scripts/setup.sh --with-voice`를 실행합니다.
+2. `damso.sh start`가 DB를 만들고 서버(8000)·앱 미리보기(8081)·3D 서재(5174)를 켭니다.
+3. <http://127.0.0.1:8000/dev/llm>에서 CLOVA Speech와 HCX-007 설정을 등록합니다. 이 화면에서 등록하면 예시 7건이 바로 호출되어 사용량이 발생합니다.
 4. <http://127.0.0.1:8081>에서 가입 → 가족 코드 연결 → 질문에 답합니다. 부모·자녀 계정이 하나씩 필요합니다(브라우저 두 개 또는 시크릿 창).
 
 끌 때는 `scripts/damso.sh stop`, 상태는 `scripts/damso.sh status`, 로그는 `tmp/run/`에 있습니다.
@@ -63,13 +60,7 @@ powershell -ExecutionPolicy Bypass -File scripts/start-damso-preview.ps1
 
 이후 3~4단계는 macOS와 같습니다. 목소리 합성은 `uv sync --python 3.14 --extra tts`로 설치합니다.
 
-## 가벼운 컴퓨터라면
-
-`damso-server/backend/.env.local`(첫 실행 때 자동 생성)에 아래 줄을 추가하면 작은 음성 인식 모델(약 460MB)을 씁니다. 정확도는 떨어집니다.
-
-```
-WHISPER_MODEL=small
-```
+Windows Android 실기기·에뮬레이터와 팀 서버 연결 방법은 [모바일 실행 안내](damso-mobile/README.md#Windows-Android-에뮬레이터)를 참고하세요.
 
 ## 확인 명령
 
