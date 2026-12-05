@@ -2,11 +2,12 @@ import { Stack } from 'expo-router';
 import { Stack as WebStack } from 'expo-router/js-stack';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BackendProvider, useBackend } from '../BackendState';
 import { AppProvider } from '../AppState';
+import { StartupIntro } from '../components/StartupIntro';
 import { colors } from '../theme';
 import { useReducedMotion } from '../useReducedMotion';
 
@@ -32,6 +33,8 @@ function AccountStack() {
 }
 export default function RootLayout() {
   const { width } = useWindowDimensions();
+  const [introVisible, setIntroVisible] = useState(true);
+  const finishIntro = useCallback(() => setIntroVisible(false), []);
   const [loaded, error] = useFonts({
     'Paperlogy-Regular': require('../../assets/fonts/Paperlogy-4Regular.ttf'),
     'Paperlogy-Bold': require('../../assets/fonts/Paperlogy-7Bold.ttf'),
@@ -43,10 +46,19 @@ export default function RootLayout() {
   });
   const desktop = Platform.OS === 'web' && width >= 768;
   useEffect(() => { if (Platform.OS === 'web') document.documentElement.lang = 'ko'; }, []);
-  if (!loaded && !error) return <View style={s.loading}><ActivityIndicator color={colors.green} size="large" /></View>;
-  return <SafeAreaProvider><AppProvider><BackendProvider><StatusBar style="dark" /><View style={[s.outer, desktop && s.desktop]}><View style={[s.app, desktop && s.frame]}><AccountStack /></View></View></BackendProvider></AppProvider></SafeAreaProvider>;
+  return (
+    <View style={s.root}>
+      <View style={s.root} accessibilityElementsHidden={introVisible} importantForAccessibility={introVisible ? 'no-hide-descendants' : 'auto'}>
+        {loaded || error ? (
+          <SafeAreaProvider><AppProvider><BackendProvider><StatusBar style="dark" /><View style={[s.outer, desktop && s.desktop]}><View style={[s.app, desktop && s.frame]}><AccountStack /></View></View></BackendProvider></AppProvider></SafeAreaProvider>
+        ) : <View style={s.loading}><ActivityIndicator color={colors.green} size="large" /></View>}
+      </View>
+      {introVisible && <StartupIntro onFinish={finishIntro} />}
+    </View>
+  );
 }
 const s = StyleSheet.create({
+  root: { flex: 1 },
   loading: { flex: 1, backgroundColor: colors.surface, justifyContent: 'center', alignItems: 'center' },
   outer: { flex: 1, alignItems: 'center', backgroundColor: colors.paper }, desktop: { paddingVertical: 24 },
   app: { flex: 1, width: '100%', maxWidth: 440, backgroundColor: colors.surface, overflow: 'hidden' },

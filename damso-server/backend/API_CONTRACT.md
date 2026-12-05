@@ -71,13 +71,13 @@
 
 ## AI 상태
 
-`GET /answers/{id}/processing`은 `providers`와 `jobs`를 반환합니다. STT(로컬 Whisper)는 모델 파일이 내려받아져 있으면, LLM(Claude)은 키가 있으면 `configured`이고 아니면 `not_configured`입니다. 설정 여부는 실제 인증 성공을 뜻하지 않습니다. 키가 없는 작업은 `waiting_provider`, 준비된 작업은 `queued`로 저장합니다. `waiting_provider`를 무한 폴링하지 않습니다.
+`GET /answers/{id}/processing`은 `providers`와 `jobs`를 반환합니다. STT(CLOVA Speech)와 LLM(HCX-007)은 각각 설정이 저장돼 있으면 `configured`이고 아니면 `not_configured`입니다. 설정 여부는 실제 인증 성공을 뜻하지 않습니다. 키가 없는 작업은 `waiting_provider`, 준비된 작업은 `queued`로 저장합니다. `waiting_provider`를 무한 폴링하지 않습니다.
 
 `POST /answers/{id}/processing`은 현재 revision의 작업을 중복 없이 확보합니다. `POST /answers/{id}/processing/{job_id}/retry`는 실패 작업을 다시 대기시킵니다. `running`, `succeeded`, `failed`, `superseded`도 화면에서 처리하세요. `AUTH_FAILED`, `ACCESS_DENIED`, `RATE_LIMITED`, `PROVIDER_TIMEOUT`, `INVALID_PROVIDER_OUTPUT` 등 제한된 오류 코드만 반환합니다.
 
 음성 답변은 STT 완료 후 작성자 전용 `transcript`에 저장하고 LLM 작업을 생성합니다. 빈 전사는 `NO_SPEECH`, 길이 초과는 `AUDIO_TOO_LONG`, 잘못된 음성은 `INVALID_AUDIO`로 실패하며 원본은 보존합니다. 음성 변환·외부 호출 실패 시 오류 코드를 표시하고 재시도 API를 사용하세요.
 
-Claude가 생성한 요약·단일 꼬리질문은 작성자 답변의 `summary_draft`, `follow_up_question`에 저장합니다. 질문이 적절하지 않으면 null입니다. 원문은 보존하며, 작성자가 확인·제출한 요약만 서재에 공개합니다. 이후 AI 처리가 완료되어도 이미 제출한 본문을 덮어쓰지 않습니다.
+HCX-007이 생성한 요약·단일 꼬리질문은 작성자 답변의 `summary_draft`, `follow_up_question`에 저장합니다. 질문이 적절하지 않으면 null입니다. 원문은 보존하며, 작성자가 확인·제출한 요약만 서재에 공개합니다. 이후 AI 처리가 완료되어도 이미 제출한 본문을 덮어쓰지 않습니다.
 
 키 등록·개발용 실호출 화면은 `http://127.0.0.1:8000/dev/llm`입니다. 모바일 설정 페이지에 키를 넣지 않습니다. 이 화면은 로컬 실행에서만 활성화되며 Swagger·앱 API와 분리되어 있습니다.
 

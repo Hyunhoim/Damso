@@ -44,12 +44,6 @@ class StubTTS:
         return synthetic_wav()
 
 
-class StubSTT:
-    def transcribe(self, audio, *, language):
-        assert audio.is_file() and language == "ko"
-        return " 안녕하세요. 제 목소리예요. "
-
-
 def register(client, person, *, seconds=6.0, consent="true"):
     return client.post(
         f"{API}/voice",
@@ -76,6 +70,7 @@ def test_voice_needs_explicit_consent_and_a_bounded_sample(client):
         "consented_at": None,
         "duration_seconds": None,
         "engine": "not_configured",
+        "sample_script": voice.SAMPLE_SCRIPT,
         "sample_seconds": {"min": 5, "max": 30},
     }
     assert register(client, parent, consent="false").status_code == 422
@@ -111,11 +106,11 @@ def test_only_the_author_requests_a_reading_and_family_hears_it_only_when_shared
     assert process_speech_one(tts=None) is False
 
     tts = StubTTS()
-    assert process_speech_one(tts=tts, stt=StubSTT())
+    assert process_speech_one(tts=tts)
     assert tts.calls[0]["text"] == STORY
     assert tts.calls[0]["sample"] == voice.sample_path(user_id(client, parent))
-    assert tts.calls[0]["sample_text"] == "안녕하세요. 제 목소리예요."
-    assert process_speech_one(tts=tts, stt=StubSTT()) is False
+    assert tts.calls[0]["sample_text"] == voice.SAMPLE_SCRIPT
+    assert process_speech_one(tts=tts) is False
 
     ready = client.get(path, headers=parent["headers"]).json()
     assert ready["status"] == "ready" and ready["duration_seconds"] == 1.0
@@ -157,7 +152,7 @@ def test_withdrawing_consent_removes_sample_readings_and_sharing(client):
     register(client, parent)
     path = f"{API}/library/{story}/speech"
     client.post(path, headers=parent["headers"])
-    assert process_speech_one(tts=StubTTS(), stt=StubSTT())
+    assert process_speech_one(tts=StubTTS())
     client.patch(
         f"{API}/answers/{story}/sharing",
         headers=parent["headers"],
@@ -187,7 +182,7 @@ def test_reading_is_discarded_when_consent_or_story_changes_mid_synthesis(client
     def withdraw():
         assert client.delete(f"{API}/voice", headers=parent["headers"]).is_success
 
-    assert process_speech_one(tts=StubTTS(during=withdraw), stt=StubSTT())
+    assert process_speech_one(tts=StubTTS(during=withdraw))
     assert not list(settings.STORAGE_ROOT.glob("*.speech.wav"))
     assert client.get(path, headers=parent["headers"]).json()["status"] == "none"
 
@@ -197,7 +192,7 @@ def test_reading_is_discarded_when_consent_or_story_changes_mid_synthesis(client
     def replace_sample():
         assert register(client, parent, seconds=7).status_code == 201
 
-    assert process_speech_one(tts=StubTTS(during=replace_sample), stt=StubSTT())
+    assert process_speech_one(tts=StubTTS(during=replace_sample))
     assert not list(settings.STORAGE_ROOT.glob("*.speech.wav"))
 
 
@@ -207,15 +202,13 @@ def test_failures_are_sanitized_and_can_be_requested_again(client):
     register(client, parent)
     path = f"{API}/library/{story}/speech"
     client.post(path, headers=parent["headers"])
-    assert process_speech_one(
-        tts=StubTTS(error=RuntimeError("secret /private/path")), stt=StubSTT()
-    )
+    assert process_speech_one(tts=StubTTS(error=RuntimeError("secret /private/path")))
     failed = client.get(path, headers=parent["headers"]).json()
     assert failed["status"] == "failed" and failed["error_code"] == "PROVIDER_FAILED"
     assert failed["content_url"] is None
     again = client.post(path, headers=parent["headers"]).json()
     assert again["status"] == "queued" and again["error_code"] is None
-    assert process_speech_one(tts=StubTTS(), stt=StubSTT())
+    assert process_speech_one(tts=StubTTS())
     assert client.get(path, headers=parent["headers"]).json()["status"] == "ready"
 
 
@@ -225,12 +218,12 @@ def test_deleting_the_story_or_account_removes_voice_files(client):
     register(client, parent)
     path = f"{API}/library/{story}/speech"
     client.post(path, headers=parent["headers"])
-    assert process_speech_one(tts=StubTTS(), stt=StubSTT())
+    assert process_speech_one(tts=StubTTS())
     assert client.delete(path, headers=parent["headers"]).json()["status"] == "none"
     assert not list(settings.STORAGE_ROOT.glob("*.speech.wav"))
 
     client.post(path, headers=parent["headers"])
-    assert process_speech_one(tts=StubTTS(), stt=StubSTT())
+    assert process_speech_one(tts=StubTTS())
     assert client.delete(f"{API}/answers/{story}", headers=parent["headers"]).is_success
     assert not list(settings.STORAGE_ROOT.glob("*.speech.wav"))
 

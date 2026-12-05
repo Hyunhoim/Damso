@@ -20,8 +20,6 @@ dependencies = [
     "sentry-sdk[fastapi]>=2.70.0,<3.0.0",
     "pyjwt>=2.15.0,<3.0.0",
     "pwdlib[argon2,bcrypt]>=0.3.1",
-    "anthropic>=2.14.0",
-    "faster-whisper>=1.2.1",
 ]
 
 [project.optional-dependencies]

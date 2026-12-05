@@ -1,4 +1,4 @@
-"""One real Claude call through the worker and story API, only in damso_test."""
+"""One real HCX call through the worker and story API, only in damso_test."""
 
 import json
 import os
@@ -15,14 +15,15 @@ uri = urlsplit(dotenv_values(backend / ".env.local")["DATABASE_URL"] or "")
 if uri.hostname != "127.0.0.1" or uri.port != 5433:
     raise SystemExit("Only the dedicated local damso_test database is allowed")
 os.environ["DATABASE_URL"] = urlunsplit(uri._replace(path="/damso_test"))
-os.environ["ANTHROPIC_CONFIG_FILE"] = str(backend / "data/integrations/anthropic.json")
+os.environ["CLOVA_CONFIG_FILE"] = str(backend / "data/integrations/clova.json")
 os.environ["ENABLE_LLM_SETUP_UI"] = "false"
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
+
 from app.core.db import engine  # noqa: E402
-from app.llm import MODEL, PROMPT_VERSION, configured_provider  # noqa: E402
+from app.llm import PROMPT_VERSION, configured_provider  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed_questions import seed  # noqa: E402
 
@@ -42,7 +43,7 @@ with TestClient(app) as client:
     people = []
     try:
         for role in ("parent", "child"):
-            email = f"claude-test-{uuid.uuid4().hex}@example.com"
+            email = f"hcx-test-{uuid.uuid4().hex}@example.com"
             assert (
                 client.post(
                     api + "/users/signup",
@@ -96,7 +97,7 @@ with TestClient(app) as client:
         assert stories[0]["text"] == private["summary_draft"]
         assert "original_text" not in stories[0]
         report = {
-            "model": MODEL,
+            "model": "HCX-007",
             "prompt_version": PROMPT_VERSION,
             "question": question["text"],
             "original_text": source,
@@ -112,10 +113,10 @@ with TestClient(app) as client:
         target.write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        print(
-            "Real Claude -> private draft -> confirmed submission -> counterpart library: OK"
+        print(  # noqa: T201
+            "Real HCX -> private draft -> confirmed submission -> counterpart library: OK"
         )
-        print("Original preserved; synthetic accounts removed. Report:", target)
+        print("Original preserved; synthetic accounts removed. Report:", target)  # noqa: T201
     finally:
         for person in people:
             client.delete(api + "/users/me", headers=person)

@@ -23,6 +23,31 @@ Expo SDK 58 / React Native 0.88.1 / React 19.3 / TypeScript. 같은 화면을 Re
 
 `EXPO_PUBLIC_API_URL` 기본값은 `http://127.0.0.1:8000`입니다. 실물 휴대폰에서는 개발 PC의 LAN 주소 또는 배포한 HTTPS API 주소를 지정하고 서버의 허용 origin과 바인딩도 맞춰야 합니다. AI 키와 DB 비밀번호는 Expo 공개 환경변수에 넣지 않습니다.
 
+### Windows Android 에뮬레이터
+
+서로 다른 PC에서 가족 코드를 테스트할 때는 양쪽 앱을 같은 백엔드 주소로 실행합니다. 두 기기에서 접근할 수 있는 팀 서버 주소를 사용하고, 주소 끝에 `/api/v1`을 붙이지 않습니다.
+
+```powershell
+# 팀원 에뮬레이터
+powershell -ExecutionPolicy Bypass -File .\scripts\start-damso-android.ps1 -ApiUrl https://damso.example.com
+# USB로 연결한 실기기
+powershell -ExecutionPolicy Bypass -File .\scripts\start-damso-android.ps1 -Physical -ApiUrl https://damso.example.com
+```
+
+같은 서버에서 부모·자녀 계정으로 로그인합니다. 한쪽만 코드를 만들고, 다른 쪽은 30분 안에 코드를 입력해 상대를 확인한 뒤 연결을 완료합니다. 새 코드를 발급하면 이전 코드는 만료됩니다.
+
+백엔드에서 `uv sync --python 3.14`, 모바일과 3D 서재에서 `npm ci`를 먼저 실행합니다. Android Studio의 Device Manager에서 에뮬레이터 한 대를 켜고 홈 화면이 뜨면 저장소 루트에서 실행합니다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-damso-android.ps1
+```
+
+저장소 경로에 한글이 있으면 드라이브 루트 아래의 짧은 영문 빌드 캐시에 모바일 소스를 동기화합니다. 이 환경에서는 소스 수정 후 Metro를 종료하고 같은 명령을 다시 실행하면 변경이 반영됩니다.
+
+실기기에서 검증하려면 휴대폰의 USB 디버깅을 켜고 데이터 케이블로 연결한 뒤, 휴대폰에서 디버깅을 허용합니다. 같은 명령 끝에 `-Physical`을 붙이면 USB로 백엔드·3D 서재·Metro 포트를 연결합니다. 휴대폰에서 8000 또는 5174를 이미 사용하고 있으면 앱은 각각 18000 또는 15174를 사용합니다. 8000에 등록한 개발용 소셜 로그인 콜백을 테스트하려면 휴대폰의 8000 포트를 비워야 합니다.
+
+백엔드(8000)와 3D 서재(5174)는 백그라운드에서 시작하며, 이미 포트에 떠 있으면 그대로 사용합니다. 앱과 Metro(8081)는 현재 터미널에서 실행됩니다. PC의 SDK 경로가 기본값과 다르면 `ANDROID_HOME`을 Android Studio의 SDK Location으로 설정합니다. 시작 로그는 각 서비스 폴더의 `android-preview*.log`에서 볼 수 있습니다. Metro를 종료한 뒤에도 백엔드와 서재 서버는 다음 실행에서 재사용할 수 있습니다.
+
 ## 화면과 API 연결
 
 | 화면 | 연결된 기능 |

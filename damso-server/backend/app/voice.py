@@ -94,8 +94,7 @@ class TTSProvider(Protocol):
     def synthesize(self, *, text: str, sample: Path, sample_text: str) -> bytes: ...
 
 
-class STTProvider(Protocol):
-    def transcribe(self, audio: Path, *, language: str) -> str: ...
+SAMPLE_SCRIPT = "안녕하세요. 저는 담소에 제 목소리를 남기고 있어요. 오늘도 가족과 나눈 이야기를 차곡차곡 모아 두려고 해요. 나중에 이 목소리로 제 이야기를 다시 들을 수 있으면 좋겠어요."
 
 
 class OmniVoiceProvider:
@@ -163,9 +162,7 @@ def delete_user_voice(session: Session, user_id: uuid.UUID) -> list[Path]:
     return files
 
 
-def process_speech_one(
-    *, tts: TTSProvider | None = None, stt: STTProvider | None = None
-) -> bool:
+def process_speech_one(*, tts: TTSProvider | None = None) -> bool:
     """Claim one reading, synthesize outside the transaction, keep it only if still current."""
     if not tts:
         return False
@@ -199,8 +196,6 @@ def process_speech_one(
             or text_hash(text) != speech.text_hash
         ):
             problem = "STORY_CHANGED"
-        elif profile.sample_text is None and not stt:
-            problem = "STT_UNAVAILABLE"
         if problem:
             speech.status, speech.error_code = "failed", problem
             speech.updated_at = now_utc()
@@ -215,15 +210,12 @@ def process_speech_one(
         session.commit()
         speech_id, author_id, claimed = speech.id, speech.author_id, speech.attempts
         expected_hash, consented_at = speech.text_hash, profile.consented_at
-        sample_text = profile.sample_text
+        sample_text = profile.sample_text or SAMPLE_SCRIPT
 
     sample = sample_path(author_id)
-    audio, error, heard = None, None, None
+    audio, error = None, None
     try:
-        if sample_text is None and stt:
-            heard = stt.transcribe(sample, language="ko").strip()
-            sample_text = heard
-        audio = tts.synthesize(text=text, sample=sample, sample_text=sample_text or "")
+        audio = tts.synthesize(text=text, sample=sample, sample_text=sample_text)
     except ProviderError as exc:
         error = exc.code
     except Exception:
@@ -238,9 +230,6 @@ def process_speech_one(
             return True
         profile = session.get(VoiceProfile, author_id)
         answer = session.get(Answer, speech.answer_id)
-        if profile and heard and profile.consented_at == consented_at:
-            profile.sample_text = heard
-            session.add(profile)
         if error:
             speech.status, speech.error_code = "failed", error
         elif (

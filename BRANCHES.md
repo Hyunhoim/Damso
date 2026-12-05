@@ -5,7 +5,7 @@
 | 브랜치 | 담당 범위 |
 | --- | --- |
 | `main` | 검증한 작업을 병합하는 통합 기준 |
-| `Agent-Core` | STT(로컬 Whisper)·LLM(Claude) 제공자 연결, 공통 프롬프트, 요약·꼬리질문 생성 및 AI 검증 |
+| `Agent-Core` | STT(CLOVA Speech)·LLM(HCX-007) 제공자 연결, 공통 프롬프트, 요약·꼬리질문 생성 및 AI 검증 |
 | `Frontend` | `damso-mobile/`, `damso-library/`, 화면과 API 연결, 사용자 인터랙션 |
 | `backend` | 인증·가족·질문·서재 API, PostgreSQL·Alembic, 작업 큐·파일 권한·운영 |
 
