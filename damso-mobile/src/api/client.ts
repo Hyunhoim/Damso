@@ -1,5 +1,7 @@
+import type { SocialProvider } from '../data/social';
+
 type Tokens = { access_token: string; refresh_token: string; expires_in: number };
-export type SocialResult = { status: 'signup'; name: string; provider: 'kakao' | 'google' | 'naver' } | { status: 'authenticated'; tokens: Tokens };
+export type SocialResult = { status: 'signup'; name: string; provider: SocialProvider } | { status: 'authenticated'; tokens: Tokens };
 type Storage = { read: () => Promise<string | null>; write: (token: string | null) => Promise<void> };
 
 export class ApiError extends Error {

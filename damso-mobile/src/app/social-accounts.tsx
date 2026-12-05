@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBackend } from '../BackendState';
 import { Button, Copy, Icon } from '../components/Ui';
 import { SocialButton } from '../components/SocialButton';
-import { socialNames, type SocialProvider } from '../data/social';
+import { socialNames, socialProviders, type SocialProvider } from '../data/social';
 import { startSocial } from '../services/social';
 import { colors, fonts } from '../theme';
 
@@ -22,7 +22,7 @@ export default function SocialAccounts() {
     {connected === 'done' && <Copy accessibilityLiveRegion="polite" style={s.success}>간편로그인을 연결했어요.</Copy>}
     {!backend.connected ? <Button label="로그인하기" onPress={() => router.replace('/account')} /> : data ? <>
       {data.password_enabled && <Copy style={s.hint}>이메일과 비밀번호로도 로그인할 수 있어요.</Copy>}
-      {data.providers.map(item => <View key={item.provider} style={s.item}><Copy style={s.label}>{socialNames[item.provider]}{item.connected ? ' · 연결됨' : ''}</Copy>{item.connected ? <Button secondary label={`${socialNames[item.provider]} 연결 해제 안내`} disabled={busy} onPress={() => setRemove(item.provider)} /> : <SocialButton provider={item.provider} label={`${socialNames[item.provider]} 연결하기`} disabled={busy} onPress={() => { void link(item.provider); }} />}</View>)}
+      {data.providers.filter(item => socialProviders.includes(item.provider)).map(item => <View key={item.provider} style={s.item}><Copy style={s.label}>{socialNames[item.provider]}{item.connected ? ' · 연결됨' : ''}</Copy>{item.connected ? <Button secondary label={`${socialNames[item.provider]} 연결 해제 안내`} disabled={busy} onPress={() => setRemove(item.provider)} /> : <SocialButton provider={item.provider} label={`${socialNames[item.provider]} 연결하기`} disabled={busy} onPress={() => { void link(item.provider); }} />}</View>)}
       {remove && <View style={s.confirm}><Copy style={s.hint}>{socialNames[remove]} 연결을 해제할까요? 로그인 상태를 초기화한 뒤 다른 로그인 방법으로 다시 들어와야 해요.</Copy><Button secondary label="확인 · 연결 해제하기" disabled={busy} onPress={() => { void unlink(); }} /><Button secondary label="취소" disabled={busy} onPress={() => setRemove(null)} /></View>}
     </> : !error && <Copy style={s.hint}>연결 정보를 불러오고 있어요.</Copy>}
     {!!error && <><Copy accessibilityRole="alert" style={s.error}>{error}</Copy>{!data && backend.connected && <Button secondary label="다시 불러오기" onPress={() => { void load(); }} />}</>}

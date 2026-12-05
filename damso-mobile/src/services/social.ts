@@ -31,7 +31,7 @@ export async function startSocial(provider: SocialProvider, request: Request, li
   const code_challenge = digest.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const result = await request<{ authorization_url: string }>(`/login/social/${provider}/${link ? 'link/' : ''}start`, { redirect_uri: redirect, code_challenge });
   const authorization = new URL(result.authorization_url);
-  const hosts = { kakao: 'kauth.kakao.com', google: 'accounts.google.com', naver: 'nid.naver.com' };
+  const hosts = { kakao: 'kauth.kakao.com', google: 'accounts.google.com' };
   if (authorization.protocol !== 'https:' || authorization.hostname !== hosts[provider] || authorization.username || authorization.password || authorization.port) throw new Error('인증 서비스 주소를 확인하지 못했어요.');
   await store({ verifier, redirect, link, created: Date.now() });
   if (Platform.OS === 'web') { window.location.assign(authorization.href); return; }

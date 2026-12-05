@@ -130,7 +130,7 @@ def test_redirect_state_provider_expiry_and_verifier_are_enforced(client, db):
     state = start(client)
     assert (
         client.get(
-            PREFIX + "/naver/callback", params={"state": state, "code": "person"}
+            PREFIX + "/google/callback", params={"state": state, "code": "person"}
         ).status_code
         == 400
     )
@@ -260,7 +260,7 @@ def test_last_login_method_is_preserved_and_revoked_link_cannot_finish(client):
     result = signup(client, authorize(client)).json()
     auth = headers(result)
     assert client.delete(PREFIX + "/connections/kakao", headers=auth).status_code == 409
-    proof = authorize(client, "naver", headers=auth)
+    proof = authorize(client, "google", headers=auth)
     assert client.post(API + "/login/logout-all", headers=auth).status_code == 200
     assert (
         client.post(PREFIX + "/link/exchange", headers=auth, json=proof).status_code
@@ -279,6 +279,49 @@ def test_ticket_is_single_use_under_concurrent_exchange(client):
             )
         )
     assert sorted(results) == [200, 400]
+
+
+def test_retired_provider_cannot_authenticate_or_count_as_a_login_method(client, db):
+    assert [item["provider"] for item in client.get(PREFIX + "/providers").json()] == [
+        "kakao",
+        "google",
+    ]
+    assert (
+        client.post(
+            PREFIX + "/naver/start",
+            json={
+                "redirect_uri": REDIRECT,
+                "code_challenge": social.challenge(VERIFIER),
+            },
+        ).status_code
+        == 422
+    )
+    proof = authorize(client, "google")
+    attempt = db.exec(
+        select(SocialAttempt).where(
+            SocialAttempt.ticket_hash == secret_hash(proof["ticket"])
+        )
+    ).one()
+    attempt.provider = "naver"
+    db.add(attempt)
+    db.commit()
+    assert client.post(PREFIX + "/exchange", json=proof).status_code == 400
+    assert signup(client, proof).status_code == 400
+
+    result = signup(client, authorize(client, "google")).json()
+    auth = headers(result)
+    db.add(
+        SocialIdentity(
+            provider="naver", subject="retired", user_id=db.exec(select(User)).one().id
+        )
+    )
+    db.commit()
+    assert (
+        client.delete(PREFIX + "/connections/google", headers=auth).status_code == 409
+    )
+    assert db.exec(
+        select(SocialIdentity).where(SocialIdentity.provider == "naver")
+    ).first()
 
 
 def test_unconfigured_provider_and_social_only_password_reset_fail_safely(
@@ -308,13 +351,33 @@ def test_unconfigured_provider_and_social_only_password_reset_fail_safely(
     )
 
 
-@pytest.mark.parametrize("provider", social.PROVIDERS)
-def test_real_adapter_exchanges_code_and_reads_only_authoritative_profile(provider):
+@pytest.mark.parametrize(
+    ("provider", "verified", "expected_email"),
+    [
+        ("google", True, "parent@example.com"),
+        ("google", False, None),
+        ("kakao", True, "parent@example.com"),
+    ],
+)
+def test_real_adapter_exchanges_code_and_reads_only_authoritative_profile(
+    provider, verified, expected_email
+):
     # Restore the actual function replaced by the module fixture for this adapter test.
     import importlib
 
     original = importlib.reload(social).fetch_identity
     calls = []
+    authorization = urlsplit(social.authorization_url(provider, "state"))
+    query = parse_qs(authorization.query)
+    assert query["redirect_uri"] == [social.callback_url(provider)]
+    assert query["state"] == ["state"]
+    if provider == "google":
+        assert authorization.hostname == "accounts.google.com"
+        assert query["scope"] == ["openid email profile"]
+        assert query["code_challenge_method"] == ["S256"]
+        assert query["code_challenge"] == [
+            social.challenge(social.provider_verifier("state"))
+        ]
 
     def send(request):
         calls.append(request)
@@ -322,6 +385,7 @@ def test_real_adapter_exchanges_code_and_reads_only_authoritative_profile(provid
             assert request.method == "POST"
             body = parse_qs(request.content.decode())
             assert body["client_secret"] == ["test-secret"]
+            assert body["redirect_uri"] == query["redirect_uri"]
             if provider == "google":
                 assert body["code_verifier"] == [social.provider_verifier("state")]
             return httpx.Response(200, json={"access_token": "private-provider-token"})
@@ -329,8 +393,8 @@ def test_real_adapter_exchanges_code_and_reads_only_authoritative_profile(provid
         profile = {
             "google": {
                 "sub": "subject",
-                "email": "UNVERIFIED@example.com",
-                "email_verified": False,
+                "email": "Parent@example.com",
+                "email_verified": verified,
             },
             "kakao": {
                 "id": 42,
@@ -341,16 +405,12 @@ def test_real_adapter_exchanges_code_and_reads_only_authoritative_profile(provid
                     "profile": {"nickname": "부모"},
                 },
             },
-            "naver": {
-                "resultcode": "00",
-                "response": {"id": "subject", "email": "unverified@example.com"},
-            },
         }[provider]
         return httpx.Response(200, json=profile)
 
     identity = original(provider, "code", "state", transport=httpx.MockTransport(send))
     assert len(calls) == 2
-    assert identity.email == ("parent@example.com" if provider == "kakao" else None)
+    assert identity.email == expected_email
 
 
 def test_pkce_sha256_matches_rfc_vector():

@@ -13,8 +13,8 @@ from pydantic import BaseModel, EmailStr, TypeAdapter, ValidationError
 
 from app.core.config import settings
 
-Provider = Literal["kakao", "google", "naver"]
-PROVIDERS: tuple[Provider, ...] = ("kakao", "google", "naver")
+Provider = Literal["kakao", "google"]
+PROVIDERS: tuple[Provider, ...] = ("kakao", "google")
 ENDPOINTS = {
     "kakao": (
         "https://kauth.kakao.com/oauth/authorize",
@@ -25,11 +25,6 @@ ENDPOINTS = {
         "https://accounts.google.com/o/oauth2/v2/auth",
         "https://oauth2.googleapis.com/token",
         "https://openidconnect.googleapis.com/v1/userinfo",
-    ),
-    "naver": (
-        "https://nid.naver.com/oauth2.0/authorize",
-        "https://nid.naver.com/oauth2.0/token",
-        "https://openapi.naver.com/v1/nid/me",
     ),
 }
 
@@ -99,7 +94,6 @@ def authorization_url(provider: Provider, state: str) -> str:
             code_challenge_method="S256",
             prompt="select_account",
         )
-    # Kakao/Naver consent items are configured in their developer console.
     return ENDPOINTS[provider][0] + "?" + urlencode(params)
 
 
@@ -136,8 +130,6 @@ def fetch_identity(
     }
     if secret:
         data["client_secret"] = secret
-    if provider == "naver":
-        data["state"] = state
     if provider == "google":
         data["code_verifier"] = provider_verifier(state)
     try:
@@ -159,7 +151,7 @@ def fetch_identity(
             subject, name = profile.get("sub"), profile.get("name", "")
             if profile.get("email_verified") is True:
                 email = profile.get("email")
-        elif provider == "kakao":
+        else:
             subject = profile.get("id")
             if not isinstance(subject, int) or isinstance(subject, bool):
                 raise ValueError("Invalid subject")
@@ -171,15 +163,6 @@ def fetch_identity(
                 and account.get("is_email_valid") is True
             ):
                 email = account.get("email")
-        else:
-            if profile.get("resultcode") != "00":
-                raise ValueError("Invalid profile")
-            account = profile.get("response", {})
-            subject, name = (
-                account.get("id"),
-                account.get("nickname") or account.get("name", ""),
-            )
-            # Naver's email field alone does not attest mailbox ownership.
         if not isinstance(subject, str) or not subject.strip() or len(subject) > 255:
             raise ValueError("Invalid subject")
         if email is not None:

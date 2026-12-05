@@ -32,13 +32,16 @@ export function Header({ companion, companionLabel }: { companion?: string; comp
   return <View style={styles.header}><Copy style={styles.brand}>담소</Copy><Copy style={[styles.date, connection && { color: colors.green }]}>{connection || new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())}</Copy></View>;
 }
 export function Button({ label, onPress, secondary = false, disabled = false, style }: { label: string; onPress: () => void; secondary?: boolean; disabled?: boolean; style?: StyleProp<ViewStyle> }) {
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, secondary && styles.secondary, disabled && { opacity: 0.45 }, pressed && { opacity: 0.8 }, style]}><Copy style={[styles.buttonText, secondary && { color: colors.green }]}>{label}</Copy></Pressable>;
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} android_ripple={{ color: secondary ? '#52644418' : '#ffffff24' }} style={({ pressed }) => [styles.button, secondary && styles.secondary, style, disabled && styles.disabled, pressed && (secondary ? styles.secondaryPressed : styles.primaryPressed)]}><Copy style={[styles.buttonText, secondary && { color: colors.green }]}>{label}</Copy></Pressable>;
 }
 const styles = StyleSheet.create({
   copy: { color: colors.ink, fontFamily: fonts.regular },
   header: { minHeight: 78, paddingHorizontal: 26, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   brand: { fontFamily: fonts.brand, fontSize: 42, lineHeight: 52 }, date: { fontSize: 14, lineHeight: 24, color: colors.muted },
-  button: { minHeight: 60, justifyContent: 'center', alignItems: 'center', padding: 14, borderRadius: 12, backgroundColor: colors.green },
+  button: { minHeight: 60, justifyContent: 'center', alignItems: 'center', padding: 14, borderRadius: 12, backgroundColor: colors.green, overflow: 'hidden' },
   secondary: { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.line },
+  secondaryPressed: { backgroundColor: colors.sage },
+  primaryPressed: { opacity: 0.82 },
+  disabled: { opacity: 0.45 },
   buttonText: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 28, color: colors.surface, textAlign: 'center' },
 });

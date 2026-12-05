@@ -1,6 +1,6 @@
-export const socialProviders = ['kakao', 'google', 'naver'] as const;
+export const socialProviders = ['kakao', 'google'] as const;
 export type SocialProvider = typeof socialProviders[number];
-export const socialNames: Record<SocialProvider, string> = { kakao: '카카오', google: 'Google', naver: '네이버' };
+export const socialNames: Record<SocialProvider, string> = { kakao: '카카오', google: 'Google' };
 export type SocialProof = { ticket: string; verifier: string };
 export type SocialSignup = { full_name: string; role: 'parent' | 'child'; consent: true };
 export type PendingSocial = { verifier: string; redirect: string; link: boolean; created: number };

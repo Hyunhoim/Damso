@@ -3,5 +3,3 @@ Google G PNG: https://developers.google.com/static/identity/images/g-logo.png
 Google branding: https://developers.google.com/identity/branding-guidelines
 Kakao supplied SVG (the symbol path is reused unchanged): https://developers.kakao.com/tool/images/resource/preview/login-complete-ko.svg
 Kakao branding: https://developers.kakao.com/docs/ko/kakaologin/design-guide
-Naver supplied icon: NAVER_login_Light_KR_green_icon_H48.png from https://developers.naver.com/inc/devcenter/downloads/bi/NAVER_login_KR.zip
-Naver branding: https://developers.naver.com/docs/login/bi/bi.md
