@@ -12,7 +12,7 @@ def main():
     parser.add_argument("--transcript", type=Path, required=True, help="참조 음성 전사 (UTF-8)")
     parser.add_argument("--summary", type=Path, required=True, help="읽을 요약문 (UTF-8)")
     parser.add_argument("--output", type=Path, required=True, help="결과 WAV")
-    parser.add_argument("--temperature", type=float, default=DEFAULT_TEMPERATURE, help="주 샘플링 온도 (기본값 %(default)s)")
+    parser.add_argument("--temperature", type=float, default=DEFAULT_TEMPERATURE, help="샘플링 온도, 0이면 샘플링 없이 가장 확률 높은 토큰 선택 (기본값 %(default)s)")
     parser.add_argument("--seed", type=int, help="같은 조건에서 결과를 비교할 때 쓸 난수 시드")
     args = parser.parse_args()
     try:

@@ -8,7 +8,9 @@ from tempfile import NamedTemporaryFile
 MODEL = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
 
 
-DEFAULT_TEMPERATURE = 0.7
+# HF generate() rejects temperature=0, so 0 means greedy decoding
+# (the temperature -> 0 limit) for both the talker and the sub-talker.
+DEFAULT_TEMPERATURE = 1.2
 
 
 class TorchVoiceCloner:
@@ -20,8 +22,8 @@ class TorchVoiceCloner:
         *, temperature: float = DEFAULT_TEMPERATURE,
     ) -> Path:
         """Write a mono PCM WAV. Reuse this instance to keep the model loaded."""
-        if not math.isfinite(temperature) or temperature <= 0:
-            raise ValueError("temperature는 0보다 큰 유한한 수여야 합니다.")
+        if not math.isfinite(temperature) or temperature < 0:
+            raise ValueError("temperature는 0 이상의 유한한 수여야 합니다.")
         if not text.strip() or not transcript.strip():
             raise ValueError("요약문과 참조 전사를 모두 입력하세요.")
         if not reference.is_file():
@@ -44,13 +46,18 @@ class TorchVoiceCloner:
             self._model = Qwen3TTSModel.from_pretrained(
                 model_dir, device_map="cpu", dtype=torch.float32, attn_implementation="eager"
             )
+        sampling = (
+            {"do_sample": False, "subtalker_dosample": False}
+            if temperature == 0
+            else {"temperature": temperature}
+        )
         with torch.inference_mode():
             waveforms, sample_rate = self._model.generate_voice_clone(
                 text=text.strip(),
                 language="Korean",
                 ref_audio=str(reference.resolve()),
                 ref_text=transcript.strip(),
-                temperature=temperature,
+                **sampling,
             )
         samples = np.asarray(waveforms[0])
         if samples.ndim != 1 or samples.size == 0 or not np.isfinite(samples).all():
