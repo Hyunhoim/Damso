@@ -6,9 +6,9 @@
 
 - [오늘의집 고객센터](https://ohou.se/contact_us)는 소셜 가입 계정·이메일 충돌에 대한 별도 안내를 제공합니다. 담소는 이메일만으로 자동 병합하지 않고 기존 로그인 후 연결하는 경로를 택했습니다.
 - [숨고 공식 개인정보 안내](https://frontend-next.soomgo.com/terms/privacy/2026-10-22)는 카카오·네이버 가입의 SNS 계정 정보를 별도로 다룹니다. 담소도 제공자 식별정보와 자체 사용자·가족 기록을 분리했습니다. 이는 공개 안내를 참고한 설계 판단이며 해당 앱의 내부 서버 구현을 확인한 것은 아닙니다.
-- 프로토콜은 [카카오 REST API](https://developers.kakao.com/docs/latest/ko/kakaologin/rest-api), [네이버 로그인 API](https://developers.naver.com/docs/login/api/api.md), [Google 서버 OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [Expo WebBrowser](https://docs.expo.dev/versions/v58.0.0/sdk/webbrowser/)를 기준으로 구현했습니다.
+- 프로토콜은 [카카오 REST API](https://developers.kakao.com/docs/latest/ko/kakaologin/rest-api), [Google 서버 OAuth](https://developers.google.com/identity/protocols/oauth2/web-server), [Expo WebBrowser](https://docs.expo.dev/versions/v58.0.0/sdk/webbrowser/)를 기준으로 구현했습니다.
 
-이메일 가입과 함께 카카오·Google·네이버 로그인, 최초 이름·부모/자녀 역할 확인, 계정 연결·해제를 구현했습니다. 개발자 콘솔 등록 전에는 소셜 시작 요청에 503과 준비 중 안내를 반환합니다. 실제 인증으로 가장하는 임시 키나 운영용 모의 로그인 API는 없습니다.
+이메일 가입과 함께 카카오·Google 로그인, 최초 이름·부모/자녀 역할 확인, 계정 연결·해제를 구현했습니다. 개발자 콘솔 등록 전에는 소셜 시작 요청에 503과 준비 중 안내를 반환합니다. 실제 인증으로 가장하는 임시 키나 운영용 모의 로그인 API는 없습니다.
 
 `backend/.env.local`에 `.env.example`의 OAUTH_* 및 각 CLIENT_ID/CLIENT_SECRET을 설정한 뒤 API를 다시 실행합니다. 실제 키를 Git·Expo 공개 환경변수에 넣지 마세요. DB는 `alembic upgrade head`가 필요합니다. 이번 `e2e203000002`는 이메일을 선택 항목으로 넓히고 기존 사용자 password_enabled를 true로 유지하며 인증 테이블을 추가합니다. `kdh`의 음성 기능 마이그레이션과 향후 통합할 때는 두 head의 병합 revision이 필요합니다. 기존 음성 기능을 덮어쓰는 변경은 포함하지 않습니다.
 
@@ -16,9 +16,10 @@
 
 - 카카오: `http://127.0.0.1:8000/api/v1/login/social/kakao/callback`
 - Google: `http://127.0.0.1:8000/api/v1/login/social/google/callback`
-- 네이버: `http://127.0.0.1:8000/api/v1/login/social/naver/callback`
 
-카카오는 카카오 로그인 활성화·REST API 키와 (활성화했다면) Client Secret을 설정합니다. Google은 웹 애플리케이션 OAuth 클라이언트 ID·Secret과 동의 화면/테스트 사용자를 준비합니다. 네이버는 로그인 API를 선택한 애플리케이션의 Client ID·Secret과 서비스 URL·Callback URL을 등록합니다. 닉네임·이메일은 필요한 최소 범위만 요청하고, 실제 운영자·서비스에 맞는 개인정보 처리방침과 약관 주소를 콘솔에 등록합니다. 공개 운영 시 OAUTH_PUBLIC_BASE_URL과 세 콜백을 실제 HTTPS 주소로 바꿉니다.
+카카오는 카카오 로그인 활성화·REST API 키와 (활성화했다면) Client Secret을 설정합니다. Google Auth Platform에서는 동의 화면을 설정하고 **웹 애플리케이션** 유형의 OAuth 클라이언트를 만듭니다. 위 Google 서버 콜백을 승인된 리디렉션 URI에 등록하고, 발급값은 서버의 `GOOGLE_CLIENT_ID`와 `GOOGLE_CLIENT_SECRET`에 넣습니다. Google은 `openid email profile`을 요청하며 계정 식별은 Google의 `sub`를 사용합니다. 검증은 가입, 로그아웃 후 같은 계정으로 재로그인, 기존 담소 계정에 연결 순서로 확인합니다.
+
+공개 운영 환경에는 별도의 OAuth 클라이언트와 HTTPS 콜백을 등록하고 `OAUTH_PUBLIC_BASE_URL`을 실제 서버 주소로 설정합니다. 기존 네이버 연동 기록이 있는 환경에서는 적용 전에 사용자가 카카오·Google 또는 이메일로 로그인할 수 있는지 확인합니다.
 
 앱 복귀 주소는 OAUTH_REDIRECT_URIS의 정확한 허용 목록으로 관리합니다. 기본 웹은 localhost/127.0.0.1:8081의 `/auth/callback`, 네이티브는 `damso://auth/callback`입니다. 웹 호스팅은 이 경로도 index.html로 전달해야 합니다. 휴대폰 시스템 브라우저도 접근 가능한 API 주소가 필요하며 개발 PC의 loopback 주소를 임의로 휴대폰 LAN 주소로 바꾸지 마세요. USB reverse를 쓰거나 접근 가능한 HTTPS 개발 서버로 맞춥니다.
 
@@ -26,7 +27,7 @@
 
 새 Expo 공식 모듈 expo-web-browser·expo-crypto를 추가했고 SDK 58 내 호환 패치를 적용했습니다. Android/iOS 설치 앱은 다시 빌드해야 합니다. Expo Go에서 고정 scheme 인증을 실제 앱과 동일하게 시험하지 않습니다. 실제 제공자 테스트에는 콘솔 키·허용 사용자·일치하는 콜백 설정이 필요합니다.
 
-검증은 `scripts/test-backend.py`의 독립 damso_test DB에서 수행하며 실제 제공자 HTTP는 MockTransport로 대체합니다. 브라우저 E2E도 제공자 인증 페이지와 사용자 정보를 가상 응답으로 대체했습니다. 이 결과가 실제 카카오·Google·네이버 계정 로그인이나 Android/iPhone 인증 복귀를 검증한 것은 아닙니다. 운영 reverse proxy·관측 도구에서도 인증 콜백의 query와 Authorization을 기록하지 않도록 설정해야 합니다.
+검증은 `scripts/test-backend.py`의 독립 damso_test DB에서 수행하며 실제 제공자 HTTP는 MockTransport로 대체합니다. 브라우저 E2E도 제공자 인증 페이지와 사용자 정보를 가상 응답으로 대체했습니다. 이 결과가 실제 카카오·Google 계정 로그인이나 Android/iPhone 인증 복귀를 검증한 것은 아닙니다. 운영 reverse proxy·관측 도구에서도 인증 콜백의 query와 Authorization을 기록하지 않도록 설정해야 합니다.
 
 FastAPI + PostgreSQL 기반 앱 서버입니다. 공식 Full Stack FastAPI Template의 인증·DB·마이그레이션 구조를 바탕으로 담소 기능을 추가했습니다. React 웹 프론트엔드는 가져오지 않았습니다. 원본 정보는 [UPSTREAM.md](UPSTREAM.md), 라이선스는 [LICENSE](LICENSE)를 참고하세요.
 

@@ -149,6 +149,7 @@ def callback(
         attempt.redirect_uri + "?" + urlencode(params), status_code=303
     )
     response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -161,6 +162,7 @@ def proof_attempt(body: Proof, request: Request, session: SessionDep) -> SocialA
     ).first()
     if (
         not attempt
+        or attempt.provider not in social.PROVIDERS
         or attempt.consumed
         or not attempt.subject
         or attempt.expires_at <= now_utc()
@@ -297,7 +299,10 @@ def unlink(
     identity = next((item for item in items if item.provider == provider), None)
     if not identity:
         raise HTTPException(404, "Social connection not found")
-    if not user.password_enabled and len(items) <= 1:
+    available = {value for value in social.PROVIDERS if social.configured(value)}
+    if not user.password_enabled and not any(
+        item.id != identity.id and item.provider in available for item in items
+    ):
         raise HTTPException(409, "Keep at least one login method")
     session.delete(identity)
     user.token_version += 1

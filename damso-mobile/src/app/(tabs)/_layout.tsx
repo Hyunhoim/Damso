@@ -1,5 +1,6 @@
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
+import { PlatformPressable } from 'expo-router/react-navigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../../components/Ui';
 import { colors, fonts } from '../../theme';
@@ -20,6 +21,9 @@ export default function TabLayout() {
     transitionSpec: reducedMotion ? undefined : { animation: 'timing', config: { duration: 150 } },
     tabBarActiveTintColor: colors.green,
     tabBarInactiveTintColor: colors.muted,
+    tabBarActiveBackgroundColor: colors.sage,
+    tabBarItemStyle: s.item,
+    tabBarButton: props => <PlatformPressable {...props} pressOpacity={0.78} pressColor="#52644426" android_ripple={{ borderless: false }} hoverEffect={{ color: colors.green, hoverOpacity: 0.05, activeOpacity: 0.12 }} style={[props.style, s.tab]} />,
     tabBarLabelStyle: { fontFamily: fonts.bold, fontSize: 15 * textScale, marginTop: 6 },
     tabBarStyle: { height: 86 + insets.bottom, paddingTop: 12, paddingBottom: 16 + insets.bottom, backgroundColor: colors.surface, borderTopColor: colors.line },
     sceneStyle: { backgroundColor: colors.surface },
@@ -29,3 +33,8 @@ export default function TabLayout() {
     <Tabs.Screen name="settings" options={{ title: '설정', tabBarIcon: ({ color }) => <Icon name="settings" color={color} /> }} />
   </Tabs>;
 }
+
+const s = StyleSheet.create({
+  item: { marginHorizontal: 4 },
+  tab: { borderRadius: 13, overflow: 'hidden' },
+});

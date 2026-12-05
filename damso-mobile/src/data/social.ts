@@ -1,8 +1,6 @@
-export type SocialProvider = 'kakao' | 'google' | 'naver';
-// Buttons shown in the app. Naver is still supported by the server and client code,
-// but is hidden until the team registers a Naver app.
-export const socialProviders: readonly SocialProvider[] = ['kakao', 'google'];
-export const socialNames: Record<SocialProvider, string> = { kakao: '카카오', google: 'Google', naver: '네이버' };
+export const socialProviders = ['kakao', 'google'] as const;
+export type SocialProvider = typeof socialProviders[number];
+export const socialNames: Record<SocialProvider, string> = { kakao: '카카오', google: 'Google' };
 export type SocialProof = { ticket: string; verifier: string };
 export type SocialSignup = { full_name: string; role: 'parent' | 'child'; consent: true };
 export type PendingSocial = { verifier: string; redirect: string; link: boolean; created: number };

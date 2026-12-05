@@ -38,8 +38,6 @@ class Settings(BaseSettings):
     KAKAO_CLIENT_SECRET: str = ""
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
-    NAVER_CLIENT_ID: str = ""
-    NAVER_CLIENT_SECRET: str = ""
     CLOVA_CONFIG_FILE: Path = (
         Path(__file__).resolve().parents[2] / "data" / "integrations" / "clova.json"
     )

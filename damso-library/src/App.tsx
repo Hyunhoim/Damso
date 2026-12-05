@@ -4,14 +4,17 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import './App.css'
 import { notifyEmbed } from './EmbedBoundary'
+import { CARPET_OBJECT_NAME, REMOVED_ROOM_OBJECT_NAMES, RIGHT_FLOOR_LAMP_OBJECT_NAMES, RIGHT_FLOOR_LAMP_OFFSET } from './roomGeometry'
 import {
   LineMaterial,
   LineSegments2,
   LineSegmentsGeometry,
 } from 'three-stdlib'
 
-const ROOM_MODEL_URL = '/models/Room.glb'
+const ROOM_MODEL_URL = '/models/Room.meshopt.glb'
+const OUTLINE_URL = '/models/Room.edges.bin'
 const EMBEDDED = new URLSearchParams(window.location.search).get('embedded') === '1'
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)')
 const INTRO_VIDEO_URL = '/intro/damso-logo-intro.mp4'
 const CAMERA_START_POSITION: [number, number, number] = [4.3, 1.6, 2.4]
 const CAMERA_START_TARGET: [number, number, number] = [1.6, 1.5, -0.7]
@@ -19,7 +22,9 @@ const BOOK_CAMERA_POSITION: [number, number, number] = [1.22, 1.66, 0.62]
 const BOOK_CAMERA_TARGET: [number, number, number] = [1.18, 0.87, 0.01]
 
 type TimeOfDay = 'day' | 'night'
-type ViewMode = 'room' | 'book'
+type Point = [number, number, number]
+type RoomFocus = { panel: 'book' | 'album'; position: Point; target: Point }
+const BOOK_FOCUS: RoomFocus = { panel: 'book', position: BOOK_CAMERA_POSITION, target: BOOK_CAMERA_TARGET }
 
 type MemoryPhotoStory = {
   id: string
@@ -49,8 +54,6 @@ type ColorableMaterial = THREE.Material & {
 const SKETCH_EDGE_COLOR = 0x1f1918
 const SKETCH_EDGE_LINE_WIDTH = 1.55
 const SKETCH_EDGE_OPACITY = 0.5
-const SKETCH_EDGE_SCALE = 1.0012
-const SKETCH_EDGE_THRESHOLD = 36
 const DAY_EXPOSURE = 1.25
 const NIGHT_EXPOSURE = 0.85
 const INTRO_MIN_VISIBLE_MS = 900
@@ -58,20 +61,8 @@ const INTRO_REVEAL_DURATION_MS = 1080
 const INTRO_VIDEO_FALLBACK_MS = 15000
 const LOOK_DRAG_LIMIT = 0.68
 const LOOK_DRAG_SENSITIVITY = 0.003
-const CARPET_OBJECT_NAME = '\uce74\ud3ab'
-const RIGHT_FLOOR_LAMP_OFFSET = new THREE.Vector3(1.78, 0, -0.03)
-const RIGHT_FLOOR_LAMP_OBJECT_NAMES = new Set(['Cylinder008_1', 'Cylinder008_2', 'Cylinder008_3'])
 const LANTERN_SHADE_OBJECT_NAMES = new Set(['Cylinder008_3', 'Cylinder010_3'])
 const MEMORY_BOOK_OBJECT_NAMES = new Set(['Cube079', 'Cube079_1'])
-const BOOK_PAGE_CLEAN_EDGE_OBJECT_NAMES = new Set(['Cube007', 'Cube079', 'Cube079_1'])
-const REMOVED_ROOM_OBJECT_NAMES = new Set([
-  'Cube',
-  'light',
-  'frame001_line001_Cube001',
-  'frame001_line001_Cube001_1',
-  'frame001_line001_Cube002',
-  'frame001_line001_Cube002_1',
-])
 const MEMORY_PHOTO_STORIES: MemoryPhotoStory[] = [
   {
     id: 'memory-first-payday',
@@ -172,44 +163,7 @@ function applyMemoryBookMaterialGlow(material: THREE.Material) {
   return bookMaterial
 }
 
-function getSketchEdgePositions(mesh: THREE.Mesh, position: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) {
-  if (BOOK_PAGE_CLEAN_EDGE_OBJECT_NAMES.has(mesh.name)) return []
-  return Array.from(position.array)
-}
-
-function appendSketchEdgePositions(root: THREE.Object3D, mesh: THREE.Mesh, target: number[]) {
-  if (!mesh.geometry || mesh.geometry.getAttribute('position') === undefined) return null
-
-  const edgeGeometry = new THREE.EdgesGeometry(mesh.geometry, SKETCH_EDGE_THRESHOLD)
-  const position = edgeGeometry.getAttribute('position')
-  if (position.count === 0) {
-    edgeGeometry.dispose()
-    return null
-  }
-
-  const values = getSketchEdgePositions(mesh, position)
-  mesh.geometry.computeBoundingBox()
-  mesh.updateWorldMatrix(true, false)
-  root.updateWorldMatrix(true, false)
-
-  const box = mesh.geometry.boundingBox
-  const center = box?.getCenter(new THREE.Vector3())
-  const point = new THREE.Vector3()
-
-  for (let index = 0; index < values.length; index += 3) {
-    point.set(values[index], values[index + 1], values[index + 2])
-    if (center) {
-      point.sub(center).multiplyScalar(SKETCH_EDGE_SCALE).add(center)
-    }
-    mesh.localToWorld(point)
-    root.worldToLocal(point)
-    target.push(point.x, point.y, point.z)
-  }
-
-  edgeGeometry.dispose()
-}
-
-function createSketchEdgesLine(positions: number[], material: LineMaterial) {
+function createSketchEdgesLine(positions: Float32Array, material: LineMaterial) {
   if (positions.length === 0) return null
 
   const geometry = new LineSegmentsGeometry()
@@ -350,6 +304,39 @@ function applyLanternShadeLight(model: THREE.Object3D, timeOfDay: TimeOfDay) {
   })
 }
 
+function RoomOutline() {
+  const { size } = useThree()
+  const [positions, setPositions] = useState<Float32Array | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    // Allow the room's first frame to draw before requesting the decorative layer.
+    const frame = requestAnimationFrame(() => {
+      void fetch(OUTLINE_URL, { signal: controller.signal }).then((response) => {
+        if (!response.ok) throw new Error('Room outline unavailable')
+        return response.arrayBuffer()
+      }).then((buffer) => {
+        if (!controller.signal.aborted && buffer.byteLength && buffer.byteLength % 24 === 0) {
+          setPositions(new Float32Array(buffer))
+        }
+      }).catch(() => { /* The room remains usable without the outline. */ })
+    })
+    return () => { cancelAnimationFrame(frame); controller.abort() }
+  }, [])
+  const line = useMemo(() => positions && createSketchEdgesLine(positions, new LineMaterial({
+    color: SKETCH_EDGE_COLOR, linewidth: SKETCH_EDGE_LINE_WIDTH, opacity: SKETCH_EDGE_OPACITY,
+    transparent: true, depthTest: true, depthWrite: false, toneMapped: false,
+  })), [positions])
+  useEffect(() => {
+    if (!line) return
+    line.material.resolution.set(size.width, size.height)
+  }, [line, size.width, size.height])
+  useEffect(() => () => {
+    line?.geometry.dispose()
+    line?.material.dispose()
+  }, [line])
+  return line ? <primitive object={line} /> : null
+}
+
 function RoomModel({
   onReady,
   timeOfDay,
@@ -357,25 +344,13 @@ function RoomModel({
   onReady?: () => void
   timeOfDay: TimeOfDay
 }) {
-  const { scene } = useGLTF(ROOM_MODEL_URL)
-  const { size } = useThree()
+  const { scene } = useGLTF(ROOM_MODEL_URL, false, true)
 
   const model = useMemo(() => {
     const clone = scene.clone(true)
     const carpetMaterial = createCarpetMaterial()
     const memoryBookGlowMaterials: ColorableMaterial[] = []
     const objectsToRemove: THREE.Object3D[] = []
-    const sketchEdgePositions: number[] = []
-    const sketchLineMaterial = new LineMaterial({
-      color: SKETCH_EDGE_COLOR,
-      linewidth: SKETCH_EDGE_LINE_WIDTH,
-      opacity: SKETCH_EDGE_OPACITY,
-      transparent: true,
-      depthTest: true,
-      depthWrite: false,
-      toneMapped: false,
-    })
-
     clone.traverse((object) => {
       const mesh = object as THREE.Mesh
       if (!mesh.isMesh) return
@@ -386,7 +361,9 @@ function RoomModel({
       }
 
       if (RIGHT_FLOOR_LAMP_OBJECT_NAMES.has(mesh.name)) {
-        mesh.position.add(RIGHT_FLOOR_LAMP_OFFSET)
+        mesh.position.x += RIGHT_FLOOR_LAMP_OFFSET[0]
+        mesh.position.y += RIGHT_FLOOR_LAMP_OFFSET[1]
+        mesh.position.z += RIGHT_FLOOR_LAMP_OFFSET[2]
       }
 
       if (mesh.name === CARPET_OBJECT_NAME) {
@@ -411,28 +388,16 @@ function RoomModel({
 
       mesh.castShadow = true
       mesh.receiveShadow = true
-      appendSketchEdgePositions(clone, mesh, sketchEdgePositions)
     })
 
     objectsToRemove.forEach((object) => {
       object.parent?.remove(object)
     })
 
-    const sketchEdges = createSketchEdgesLine(sketchEdgePositions, sketchLineMaterial)
-    if (sketchEdges) {
-      clone.add(sketchEdges)
-    }
-
     clone.userData.memoryBookGlowMaterials = memoryBookGlowMaterials
 
     return clone
   }, [scene])
-
-  useEffect(() => {
-    const sketchEdges = model.getObjectByName('room-sketch-edges') as LineSegments2 | undefined
-    const material = sketchEdges?.material as LineMaterial | undefined
-    material?.resolution.set(size.width, size.height)
-  }, [model, size.height, size.width])
 
   useEffect(() => {
     applyLanternShadeLight(model, timeOfDay)
@@ -678,7 +643,7 @@ function createMemoryPhotoTexture(story: MemoryPhotoStory, index: number, slot: 
   return texture
 }
 
-function MemoryPhotoFrames({ onOpenStory }: { onOpenStory: (story: MemoryPhotoStory) => void }) {
+function MemoryPhotoFrames({ onOpenFrame }: { onOpenFrame: (position: Point) => void }) {
   const photoStories = useMemo(() => MEMORY_PHOTO_STORIES.slice(0, WALL_MEMORY_FRAME_SLOTS.length), [])
   const photoTextures = useMemo(() => {
     return photoStories.map((story, index) => {
@@ -711,7 +676,7 @@ function MemoryPhotoFrames({ onOpenStory }: { onOpenStory: (story: MemoryPhotoSt
             renderOrder={6}
             onClick={(event) => {
               event.stopPropagation()
-              onOpenStory(story)
+              onOpenFrame(slot.position)
             }}
             onPointerOver={() => {
               document.body.style.cursor = 'pointer'
@@ -969,37 +934,6 @@ function LibraryLighting({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   )
 }
 
-function BookFocusCamera({ active }: { active: boolean }) {
-  const { camera } = useThree()
-  const bookCameraPosition = useMemo(() => new THREE.Vector3(...BOOK_CAMERA_POSITION), [])
-  const bookCameraTarget = useMemo(() => new THREE.Vector3(...BOOK_CAMERA_TARGET), [])
-  const currentTarget = useRef(new THREE.Vector3(...CAMERA_START_TARGET))
-  const wasActive = useRef(false)
-  const currentDirection = useMemo(() => new THREE.Vector3(), [])
-
-  useFrame((_, delta) => {
-    if (!active) {
-      wasActive.current = false
-      return
-    }
-
-    if (!wasActive.current) {
-      camera.getWorldDirection(currentDirection)
-      currentTarget.current.copy(camera.position).add(currentDirection.multiplyScalar(camera.position.distanceTo(bookCameraTarget)))
-      wasActive.current = true
-    }
-
-    if (!active) return
-
-    const damping = 1 - Math.exp(-4.2 * delta)
-    camera.position.lerp(bookCameraPosition, damping)
-    currentTarget.current.lerp(bookCameraTarget, damping)
-    camera.lookAt(currentTarget.current)
-  })
-
-  return null
-}
-
 function MemoryBookInteraction({
   onOpen,
 }: {
@@ -1028,7 +962,7 @@ function MemoryBookInteraction({
   )
 }
 
-function FixedPositionLookControls({ viewMode }: { viewMode: ViewMode }) {
+function FixedPositionLookControls({ focus, onFocusSettled }: { focus: RoomFocus | null; onFocusSettled: (focus: RoomFocus) => void }) {
   const { camera, gl } = useThree()
   const cameraPosition = useMemo(() => new THREE.Vector3(...CAMERA_START_POSITION), [])
   const initialTarget = useMemo(() => new THREE.Vector3(...CAMERA_START_TARGET), [])
@@ -1036,6 +970,13 @@ function FixedPositionLookControls({ viewMode }: { viewMode: ViewMode }) {
   const yAxis = useMemo(() => new THREE.Vector3(0, 1, 0), [])
   const lookDirection = useMemo(() => new THREE.Vector3(), [])
   const lookTarget = useMemo(() => new THREE.Vector3(), [])
+  const focusRig = useRef({
+    previous: null as RoomFocus | null, elapsed: 1,
+    homePosition: new THREE.Vector3(), homeRotation: new THREE.Quaternion(),
+    fromPosition: new THREE.Vector3(), fromRotation: new THREE.Quaternion(),
+    toPosition: new THREE.Vector3(), toRotation: new THREE.Quaternion(),
+    lookAt: new THREE.Matrix4(), target: new THREE.Vector3(),
+  })
   const dragState = useRef({
     currentYaw: 0,
     lastX: 0,
@@ -1052,7 +993,7 @@ function FixedPositionLookControls({ viewMode }: { viewMode: ViewMode }) {
     const element = gl.domElement
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (viewMode !== 'room') return
+      if (focus || focusRig.current.elapsed < 1) return
       if (event.button !== 0) return
 
       dragState.current.pointerId = event.pointerId
@@ -1062,7 +1003,7 @@ function FixedPositionLookControls({ viewMode }: { viewMode: ViewMode }) {
     }
 
     const handlePointerMove = (event: PointerEvent) => {
-      if (viewMode !== 'room') return
+      if (focus || focusRig.current.elapsed < 1) return
       if (dragState.current.pointerId !== event.pointerId) return
 
       const deltaX = event.clientX - dragState.current.lastX
@@ -1075,7 +1016,6 @@ function FixedPositionLookControls({ viewMode }: { viewMode: ViewMode }) {
     }
 
     const releasePointer = (event: PointerEvent) => {
-      if (viewMode !== 'room') return
       if (dragState.current.pointerId !== event.pointerId) return
 
       element.releasePointerCapture?.(event.pointerId)
@@ -1099,12 +1039,43 @@ function FixedPositionLookControls({ viewMode }: { viewMode: ViewMode }) {
       element.removeEventListener('pointercancel', releasePointer)
       element.removeEventListener('wheel', preventZoom)
     }
-  }, [gl, viewMode])
+  }, [gl, focus])
 
   useFrame((_, delta) => {
-    if (viewMode !== 'room') return
-
+    const rig = focusRig.current
     const state = dragState.current
+    if (rig.previous !== focus) {
+      if (focus && !rig.previous && rig.elapsed === 1) {
+        rig.homePosition.copy(camera.position)
+        rig.homeRotation.copy(camera.quaternion)
+        state.targetYaw = state.currentYaw
+        state.pointerId = null
+      }
+      rig.elapsed = 0
+      rig.previous = focus
+      rig.fromPosition.copy(camera.position)
+      rig.fromRotation.copy(camera.quaternion)
+      if (focus) {
+        rig.toPosition.set(...focus.position)
+        rig.target.set(...focus.target)
+        // Keep the selected object visible above the floating panel.
+        rig.target.y -= rig.toPosition.distanceTo(rig.target) * 0.23
+        rig.toRotation.setFromRotationMatrix(rig.lookAt.lookAt(rig.toPosition, rig.target, camera.up))
+      } else {
+        rig.toPosition.copy(rig.homePosition)
+        rig.toRotation.copy(rig.homeRotation)
+      }
+    }
+    if (rig.elapsed < 1) {
+      rig.elapsed = REDUCED_MOTION.matches ? 1 : Math.min(1, rig.elapsed + delta / 0.7)
+      const t = THREE.MathUtils.smoothstep(rig.elapsed, 0, 1)
+      camera.position.lerpVectors(rig.fromPosition, rig.toPosition, t)
+      camera.quaternion.slerpQuaternions(rig.fromRotation, rig.toRotation, t)
+      if (focus && rig.elapsed === 1) onFocusSettled(focus)
+      return
+    }
+    if (focus) return
+
     state.currentYaw = THREE.MathUtils.damp(state.currentYaw, state.targetYaw, 10, delta)
 
     lookDirection.copy(baseLookDirection).applyAxisAngle(yAxis, state.currentYaw)
@@ -1210,13 +1181,12 @@ function AppIntroOverlay({
 }
 
 function App() {
-  const [albumOpen, setAlbumOpen] = useState(false)
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day')
-  const [viewMode, setViewMode] = useState<ViewMode>('room')
+  const [focus, setFocus] = useState<RoomFocus | null>(null)
+  const [settledFocus, setSettledFocus] = useState<RoomFocus | null>(null)
   const [introPlaybackDone, setIntroPlaybackDone] = useState(EMBEDDED)
   const [sceneReady, setSceneReady] = useState(false)
   const isNight = timeOfDay === 'night'
-  const isBookOpen = viewMode === 'book'
   const shouldMountScene = introPlaybackDone
   const handleIntroPlaybackComplete = useCallback(() => {
     setIntroPlaybackDone(true)
@@ -1225,10 +1195,35 @@ function App() {
     setSceneReady(true)
     if (EMBEDDED) notifyEmbed('damso-room-ready')
   }, [])
-  const handleOpenMemoryStory = (story: MemoryPhotoStory) => {
-    void story
-    if (EMBEDDED) notifyEmbed('damso-open-album')
-    else setAlbumOpen(true)
+  const closeFocus = useCallback(() => {
+    setFocus(null)
+    // Otherwise reopening the same target matches the stale settled focus, the
+    // canvas drops to on-demand rendering at once and the camera move never runs.
+    setSettledFocus(null)
+  }, [])
+  useEffect(() => {
+    const handleParent = (event: MessageEvent) => {
+      if (!document.referrer || event.source !== window.parent) return
+      if (event.origin === new URL(document.referrer).origin && event.data === 'damso-close-panel') closeFocus()
+    }
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !focus) return
+      if (EMBEDDED) notifyEmbed('damso-close-panel')
+      closeFocus()
+    }
+    window.addEventListener('message', handleParent)
+    window.addEventListener('damso-close-panel', closeFocus)
+    window.addEventListener('keydown', handleEscape)
+    return () => {
+      window.removeEventListener('message', handleParent)
+      window.removeEventListener('damso-close-panel', closeFocus)
+      window.removeEventListener('keydown', handleEscape)
+    }
+  }, [closeFocus, focus])
+  const openFocus = (value: RoomFocus) => {
+    if (focus) return
+    setFocus(value)
+    if (EMBEDDED) notifyEmbed(value.panel === 'book' ? 'damso-open-library' : 'damso-open-album')
   }
 
   return (
@@ -1236,6 +1231,7 @@ function App() {
       {shouldMountScene && (
         <Canvas
           className="room-viewer__canvas"
+          frameloop={EMBEDDED && focus && focus === settledFocus ? 'demand' : 'always'}
           camera={{ position: CAMERA_START_POSITION, fov: 66, near: 0.05, far: 120 }}
           dpr={[1, 1.5]}
           gl={{ antialias: true, powerPreference: 'high-performance' }}
@@ -1255,20 +1251,21 @@ function App() {
           {isNight && <NightWindowBackdrop />}
           <Suspense fallback={null}>
             <RoomModel onReady={handleSceneReady} timeOfDay={timeOfDay} />
-            <MemoryPhotoFrames onOpenStory={handleOpenMemoryStory} />
-            <MemoryBookInteraction
-              onOpen={() => {
-                if (EMBEDDED) notifyEmbed('damso-open-library')
-                else setViewMode('book')
-              }}
-            />
+            <MemoryPhotoFrames onOpenFrame={(target) => openFocus({
+              panel: 'album', target, position: [target[0] + 1.2, target[1] - 0.12, target[2] + 0.18],
+            })} />
+            <MemoryBookInteraction onOpen={() => openFocus(BOOK_FOCUS)} />
           </Suspense>
-          <FixedPositionLookControls viewMode={viewMode} />
-          <BookFocusCamera active={isBookOpen} />
+          {sceneReady && <RoomOutline />}
+          <FixedPositionLookControls focus={focus} onFocusSettled={setSettledFocus} />
         </Canvas>
       )}
 
-      {albumOpen && <div role="dialog" aria-modal="true" aria-label="가족 앨범" style={{ position: 'absolute', inset: '10%', zIndex: 50, background: '#faf8f3', color: '#353238', padding: 28, borderRadius: 16 }}><h2>가족 앨범</h2><p>담소 앱의 서재에서 이야기에 사진을 등록하면 이 공간에서 같은 가족 앨범을 열 수 있어요.</p><button onClick={() => setAlbumOpen(false)}>닫기</button></div>}
+      {!EMBEDDED && focus && <dialog open className="standalone-room-panel" aria-labelledby="room-panel-title">
+        <button type="button" aria-label="패널 닫기" className="standalone-room-panel__close" onClick={closeFocus}>×</button>
+        <h2 id="room-panel-title">{focus.panel === 'book' ? '기억의 서재' : '가족 앨범'}</h2>
+        <p>{focus.panel === 'book' ? '담소 앱에서 가족이 남긴 이야기를 읽을 수 있어요.' : '담소 앱에서 이야기와 함께 남긴 사진을 볼 수 있어요.'}</p>
+      </dialog>}
       <div className="room-viewer__glare" aria-hidden="true" />
       {!EMBEDDED && <AppIntroOverlay onPlaybackComplete={handleIntroPlaybackComplete} ready={sceneReady} />}
 
@@ -1281,23 +1278,8 @@ function App() {
           setTimeOfDay((current) => (current === 'day' ? 'night' : 'day'))
         }}
       >
-        <span className="time-toggle__icon" aria-hidden="true" />
-        <span className="sr-only">{isNight ? '낮' : '밤'}</span>
+        <span aria-hidden="true" className={`time-toggle__icon time-toggle__icon--${isNight ? 'sun' : 'moon'}`} />
       </button>
-
-      {isBookOpen && (
-        <button
-          className="book-close-button"
-          type="button"
-          aria-label="책 닫기"
-          title="책 닫기"
-          onClick={() => {
-            setViewMode('room')
-          }}
-        >
-          <span aria-hidden="true">×</span>
-        </button>
-      )}
 
     </main>
   )

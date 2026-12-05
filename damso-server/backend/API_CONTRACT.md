@@ -6,7 +6,7 @@
 
 | 요청 | 동작 |
 | --- | --- |
-| `GET /login/social/providers` | kakao·google·naver의 configured 여부. 키는 반환하지 않음 |
+| `GET /login/social/providers` | kakao·google의 configured 여부. 키는 반환하지 않음 |
 | `POST /login/social/{provider}/start` | redirect_uri·code_challenge로 시작. authorization_url 반환. redirect_uri는 서버 허용 목록과 정확히 일치해야 함 |
 | `GET /login/social/{provider}/callback` | 제공자 전용. state·code를 확인하고 허용된 앱 주소로 ticket 또는 제한된 오류 코드와 함께 복귀 |
 | `POST /login/social/exchange` | ticket·verifier. 기존 계정이면 `{status:authenticated,tokens}`, 처음이면 `{status:signup,name,provider}` |
