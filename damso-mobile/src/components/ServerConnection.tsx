@@ -30,9 +30,6 @@ export function ServerConnection() {
     <Button secondary label="알림 시간 저장하기" disabled={busy || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)} onPress={() => { void run(() => saveReminder(backend.profile!.notifications_enabled, time + ':00'), '알림 시간을 저장했어요.'); }} />
     {!!backend.reminderError && <><Copy accessibilityRole="alert" style={s.error}>{backend.reminderError}</Copy><Button secondary label="이 기기에서 알림 허용하기" disabled={busy} onPress={() => { void run(() => saveReminder(true, backend.profile!.reminder_time), '이 기기에 일일 알림을 예약했어요.'); }} /></>}
     <Button secondary label="새 소식 확인하기" disabled={busy} onPress={() => router.push('/notifications')} />
-    <Copy style={s.title}>내 목소리</Copy>
-    <Copy style={s.note}>내 목소리를 등록하면 내가 남긴 이야기를 내 목소리로 읽어 줄 수 있어요.</Copy>
-    <Button secondary label="내 목소리 등록·관리" disabled={busy} onPress={() => router.push('/voice')} />
     {backend.profile?.password_enabled !== false && <><Copy style={s.title}>비밀번호 변경</Copy>
     <Field label="현재 비밀번호" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry maxLength={128} editable={!busy} />
     <Field label="새 비밀번호" value={newPassword} onChangeText={setNewPassword} secureTextEntry maxLength={128} editable={!busy} placeholder="8자 이상" />
