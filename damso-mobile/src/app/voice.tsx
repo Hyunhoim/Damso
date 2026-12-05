@@ -9,8 +9,7 @@ import { Button, Copy, Icon } from '../components/Ui';
 import { colors, fonts } from '../theme';
 import { filePart } from '../api/uploadPart';
 
-type Voice = { registered: boolean; consented_at: string | null; duration_seconds: number | null; engine: 'configured' | 'not_configured'; sample_seconds: { min: number; max: number } };
-const script = '안녕하세요. 저는 담소에 제 목소리를 남기고 있어요. 오늘도 가족과 나눈 이야기를 차곡차곡 모아 두려고 해요. 나중에 이 목소리로 제 이야기를 다시 들을 수 있으면 좋겠어요.';
+type Voice = { registered: boolean; consented_at: string | null; duration_seconds: number | null; engine: 'configured' | 'not_configured'; sample_script: string; sample_seconds: { min: number; max: number } };
 
 export default function VoiceSettings() {
   const backend = useBackend();
@@ -77,7 +76,7 @@ export default function VoiceSettings() {
       </View>}
       <Copy accessibilityRole="header" style={s.subtitle}>{voice.registered ? '다시 녹음해서 바꾸기' : '목소리 녹음하기'}</Copy>
       <Copy style={s.note}>조용한 곳에서 아래 문장을 평소 말투로 읽어주세요. {limits.min}초 이상, {limits.max}초가 되면 자동으로 멈춰요.{voice.registered ? ' 새로 등록하면 이전에 합성한 음성은 지워져요.' : ''}</Copy>
-      <View style={s.script}><Copy style={s.scriptText}>{script}</Copy></View>
+      <View style={s.script}><Copy style={s.scriptText}>{voice.sample_script}</Copy></View>
       {recording.isRecording ? <><Copy accessibilityLiveRegion="polite" style={s.timer}>녹음 중 · {seconds}초</Copy><Button label="녹음 마치기" onPress={() => { void stop(); }} /></> : <Button secondary label={recordingUri ? '다시 녹음하기' : '녹음 시작하기'} disabled={busy} onPress={() => { void start(); }} />}
       {!!recordingUri && !recording.isRecording && <>
         <Copy style={s.note}>녹음을 마쳤어요. 동의하고 등록하면 저장돼요.</Copy>

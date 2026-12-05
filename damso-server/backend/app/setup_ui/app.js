@@ -36,6 +36,7 @@ function setBusy(value) {
   busy=value;
   $('save-key').disabled=value; $('run-all').disabled=value || !configured;
   $('custom-run').disabled=value || !configured;
+  $('save-speech-key').disabled=value;
   $('run-speech-test').disabled=value || !configured || !speechConfigured;
   $('save-key').textContent=value ? '확인 중…' : '등록하고 테스트 시작';
 }
@@ -79,11 +80,20 @@ $('key-form').addEventListener('submit',async event=>{
   try{
     await request('key',{api_key:$('api-key').value});configured=true;
     $('key-status').textContent='키 등록됨';$('api-key').value='';$('api-key').type='password';$('show-key').textContent='보기';$('show-key').setAttribute('aria-pressed','false');
-    message('키를 저장했어요. Claude 입출력을 순서대로 확인합니다.');
+    message('키를 저장했어요. HCX-007 입출력을 순서대로 확인합니다.');
     await runCases();
   }catch(error){message(error.message,true);setBusy(false);}
 });
 $('show-key').addEventListener('click',()=>{const show=$('api-key').type==='password';$('api-key').type=show?'text':'password';$('show-key').textContent=show?'숨기기':'보기';$('show-key').setAttribute('aria-pressed',String(show));});
+$('speech-key-form').addEventListener('submit',async event=>{
+  event.preventDefault();if(busy)return;setBusy(true);
+  const status=$('speech-message');status.classList.remove('error');
+  try{
+    await request('speech/key',{secret_key:$('speech-key').value,invoke_url:$('invoke-url').value});
+    speechConfigured=true;$('speech-key').value='';$('invoke-url').value='';$('speech-status').textContent='STT 설정됨';
+    status.textContent='설정을 저장했어요. 음성 파일로 연결을 확인할 수 있어요. 아직 API를 호출하지 않았습니다.';
+  }catch(error){status.textContent=error.message;status.classList.add('error');}finally{setBusy(false);}
+});
 $('speech-test-form').addEventListener('submit',async event=>{
   event.preventDefault();if(busy)return;
   const file=$('speech-audio').files[0],status=$('speech-message');
@@ -108,7 +118,7 @@ $('custom-form').addEventListener('submit',async event=>{
 (async()=>{
   try{
     const status=await request('status');cases=status.cases;configured=status.configured;speechConfigured=status.stt==='configured';renderCases();setBusy(false);
-    $('speech-status').textContent=speechConfigured?'모델 준비됨':'모델 내려받기 필요';$('speech-model').textContent=status.stt_model;
+    $('speech-status').textContent=speechConfigured?'STT 설정됨':'STT 설정 필요';
     $('run-all').textContent=`${cases.length}건 다시 테스트`;
     $('key-status').textContent=configured?'키 등록됨':'키 미등록';
     if(configured)message('등록된 키가 있어요. 다시 테스트하거나 새 키로 교체할 수 있습니다.');

@@ -27,6 +27,7 @@ def profile_view(profile: VoiceProfile | None) -> dict[str, Any]:
         "consented_at": profile.consented_at if profile else None,
         "duration_seconds": profile.duration_seconds if profile else None,
         "engine": "configured" if voice.available() else "not_configured",
+        "sample_script": voice.SAMPLE_SCRIPT,
         "sample_seconds": {
             "min": settings.VOICE_SAMPLE_MIN_SECONDS,
             "max": settings.VOICE_SAMPLE_MAX_SECONDS,

@@ -14,7 +14,7 @@
 
 ### 오늘의 질문과 음성 답변
 
-기본 질문에는 글이나 음성으로 답할 수 있습니다. 서버에 연결된 상태에서 녹음하면 서버의 Whisper 모델이 음성을 글로 옮기고, Claude가 제목과 1인칭 요약 초안을 만듭니다. 작성자가 초안을 읽어 보고 제출하면 가족이 읽을 수 있습니다.
+기본 질문에는 글이나 음성으로 답할 수 있습니다. 서버에 연결된 상태에서 녹음하면 CLOVA Speech가 음성을 글로 옮기고, HCX-007이 제목과 1인칭 요약 초안을 만듭니다. 작성자가 초안을 읽어 보고 제출하면 가족이 읽을 수 있습니다.
 
 <p><img src="docs/readme/questions.webp" width="280" alt="오늘의 질문 화면에 표시된 마이크 버튼과 글로 남기기 메뉴" /></p>
 
@@ -41,10 +41,10 @@ flowchart TD
 
     subgraph WORK["2. 전사·요약과 검토"]
       D --> F["전사 작업 등록"]
-      F --> G["워커가 Whisper로 전사"]
+      F --> G["워커가 CLOVA Speech로 전사"]
       E --> H["요약 작업 등록"]
       G --> H
-      H --> I["워커가 Claude로 제목·1인칭 초안 생성"]
+      H --> I["워커가 HCX-007로 제목·1인칭 초안 생성"]
       I --> J{"현재 답변 리비전인가?"}
       J -->|"예"| K["작성자에게 초안 표시"]
       J -->|"아니요"| X["교체된 답변의 처리 결과 폐기"]
@@ -75,7 +75,7 @@ flowchart TD
 | 앱 | Expo, React Native, Expo Router, TypeScript |
 | 3D | Three.js, React Three Fiber, Vite |
 | 서버·데이터 | FastAPI, SQLAlchemy, Alembic, PostgreSQL |
-| 음성·요약 | Whisper(faster-whisper, 로컬 전사), Claude Opus 5.5(요약·꼬리질문) |
+| 음성·요약 | CLOVA Speech 장문 인식, HyperCLOVA X HCX-007(요약·꼬리질문) |
 | 목소리 | OmniVoice(로컬 음성 클로닝, 선택 설치 `uv sync --extra tts`) |
 
 ## How to Run

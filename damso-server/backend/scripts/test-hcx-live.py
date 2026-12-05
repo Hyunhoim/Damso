@@ -29,15 +29,15 @@ for case in CASES:
                 "semantic_review_required": True,
             }
         )
-        print(case["id"], "schema OK; compare meaning with source")
+        print(case["id"], "schema OK; compare meaning with source")  # noqa: T201
     except ProviderError as exc:
         report["results"].append({"id": case["id"], "error_code": exc.code})
-        print(case["id"], exc.code)
+        print(case["id"], exc.code)  # noqa: T201
         failed = True
         break
-target = settings.ANTHROPIC_CONFIG_FILE.parent.parent / "llm-tests"
+target = settings.CLOVA_CONFIG_FILE.parent.parent / "llm-tests"
 target.mkdir(parents=True, exist_ok=True)
 path = target / (datetime.now(UTC).strftime("%Y%m%dT%H%M%S") + ".json")
 path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-print("Report:", path)
+print("Report:", path)  # noqa: T201
 raise SystemExit(1 if failed else 0)
